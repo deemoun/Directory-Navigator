@@ -45,6 +45,7 @@ pub(crate) struct Review {
     pub bytes: u128,
     pub stats: ScanStats,
     pub sizes: Vec<u64>,
+    pub modified: Vec<SystemTime>,
     prepared: Option<Arc<crate::operations::transfer::Prepared>>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +241,13 @@ impl Review {
             .zip(&selection.mask)
             .filter(|(_, yes)| **yes)
             .map(|(size, _)| *size)
+            .collect();
+        output.modified = self
+            .modified
+            .iter()
+            .zip(&selection.mask)
+            .filter(|(_, yes)| **yes)
+            .map(|(time, _)| *time)
             .collect();
         output.bytes = output.sizes.iter().map(|size| u128::from(*size)).sum();
         Ok(output)
@@ -468,6 +476,7 @@ fn collect_using(
             ..Default::default()
         },
         sizes: Vec::new(),
+        modified: Vec::new(),
         prepared: None,
     };
     let mut observed = std::collections::HashMap::new();
@@ -660,6 +669,11 @@ fn collect_using(
         }
     }
     result.sizes = result.paths.iter().map(|p| observed[p].len()).collect();
+    result.modified = result
+        .paths
+        .iter()
+        .map(|p| observed[p].modified().unwrap_or(SystemTime::UNIX_EPOCH))
+        .collect();
     emit(&result.stats);
     Ok(result)
 }

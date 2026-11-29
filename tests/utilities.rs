@@ -1325,3 +1325,66 @@ fn plugin_diagnostics_are_owned_localized_read_only_and_refreshable() -> io::Res
     assert_eq!(app.config, before);
     Ok(())
 }
+
+#[test]
+fn diagnostic_report_preview_redacts_copies_and_restores_owned_information() -> io::Result<()> {
+    let t = Temp::new()?;
+    let mut app = t.app()?;
+    utilities::open(&mut app, Kind::System);
+    app.last_operation = Some(Err(dn::operations::OperationFailure {
+        kind: io::ErrorKind::FileTooLarge,
+        progress: Box::default(),
+        message: format!("{} password=DO_NOT_SHARE host=SECRET_HOST", t.0.display()),
+    }));
+    draw(&mut app, 80, 25)?;
+    let owner = app.desktop.active().id;
+    click(&mut app, Target::Utility(Action::ReportOpen));
+    assert_eq!(app.desktop.active().id, owner);
+    utilities::action(&mut app, Action::ReportCopy);
+    assert!(app.editor_clipboard.contains(dn::DISPLAY_VERSION));
+    assert!(app.editor_clipboard.contains("FileTooLarge"));
+    assert!(app.editor_clipboard.contains("Personal paths hidden."));
+    for secret in [
+        t.0.to_string_lossy().as_ref(),
+        "DO_NOT_SHARE",
+        "SECRET_HOST",
+    ] {
+        assert!(!app.editor_clipboard.contains(secret));
+    }
+    let snapshot = app.editor_clipboard.clone();
+    input::handle(&mut app, KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    assert!(draw(&mut app, 80, 25)?.contains("Personal paths hidden."));
+
+    for language in [
+        dn::localization::Language::English,
+        dn::localization::Language::Russian,
+    ] {
+        app.config.language = language;
+        for (w, h) in [(80, 25), (110, 35), (48, 16), (80, 25)] {
+            let mut terminal = Terminal::new(TestBackend::new(w, h))?;
+            terminal.draw(|f| ui::draw(f, &mut app))?;
+            let frame = terminal.backend().buffer().content.clone();
+            terminal.draw(|f| ui::draw(f, &mut app))?;
+            assert_eq!(frame, terminal.backend().buffer().content);
+        }
+    }
+    utilities::action(&mut app, Action::ReportCopy);
+    assert_eq!(snapshot, app.editor_clipboard);
+    utilities::action(&mut app, Action::ReportPaths);
+    utilities::action(&mut app, Action::ReportCopy);
+    assert!(app
+        .editor_clipboard
+        .contains(t.0.to_string_lossy().as_ref()));
+    assert!(
+        !app.editor_clipboard.contains("DO_NOT_SHARE")
+            && !app.editor_clipboard.contains("SECRET_HOST")
+    );
+    input::handle(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(app.utility_dialog(), Some(Kind::System));
+    utilities::action(&mut app, Action::ReportOpen);
+    utilities::action(&mut app, Action::ReportCopy);
+    assert!(!app
+        .editor_clipboard
+        .contains(t.0.to_string_lossy().as_ref()));
+    Ok(())
+}

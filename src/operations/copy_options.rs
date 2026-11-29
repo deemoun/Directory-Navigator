@@ -63,15 +63,15 @@ pub(super) fn preflight(
     }
     let target = &pairs[0].1;
     guards.verify_parent(target)?;
-    let available = space(
-        target
-            .parent()
-            .ok_or_else(|| io::Error::other("Missing destination parent"))?,
-    )?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing destination parent"))?;
+    let available = super::copy_step(space(parent), "Cannot read destination free space", parent)?;
     if required > available {
-        return Err(io::Error::other(format!(
-            "Not enough free disk space: {required} bytes required, {available} available"
-        )));
+        return Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            format!("Not enough free disk space: {required} bytes required, {available} available"),
+        ));
     }
     Ok(())
 }
@@ -161,6 +161,14 @@ mod tests {
                     },
                 );
                 assert!(r.is_err());
+                assert_eq!(
+                    r.unwrap_err().kind(),
+                    if unavailable {
+                        io::ErrorKind::Other
+                    } else {
+                        io::ErrorKind::StorageFull
+                    }
+                );
                 assert!(!t.0.join("dest").exists());
                 assert_eq!(fs::read(t.0.join("source"))?, vec![1; 4096]);
                 assert_eq!(fs::read_dir(&t.0)?.count(), 1);

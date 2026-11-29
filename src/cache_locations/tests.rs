@@ -269,7 +269,7 @@ fn localized_controls_are_immutable_and_paint_never_starts_analysis() -> io::Res
             .config
             .palette
             .with_slot(crate::palette::theme::Slot::DialogText, 0x2f);
-        for (w, h) in [(80, 25), (120, 40), (80, 25)] {
+        for (w, h) in [(80, 25), (120, 40), (48, 16), (80, 25)] {
             let mut terminal = Terminal::new(TestBackend::new(w, h))?;
             let mut old = None;
             for _ in 0..3 {
@@ -1254,5 +1254,124 @@ fn lost_cleanup_worker_keeps_confirmed_counts_and_reports_uncertainty() -> io::R
     assert!(report
         .summary(crate::localization::Language::English)
         .contains("Unconfirmed:"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn cleanup_search_sort_keep_native_selections_and_map_visible_mouse_rows() -> io::Result<()> {
+    use crate::plugins::{ActionId, Event as E, ToolPlugin};
+    use crate::turbo::dialog_spec::ControlKind;
+    use crossterm::event::{
+        KeyCode as K, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let t = Temp::new()?;
+    let (mut app, binding) = t.app()?;
+    cleanup_review(&t)?;
+    let root = fs::canonicalize(t.0.join("cache 界"))?;
+    for (name, length, age) in [("big Ё", 50, 10), ("small", 1, 11)] {
+        let path = root.join(name);
+        fs::write(&path, vec![0; length])?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        fs::File::options().write(true).open(path)?.set_times(
+            fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(age * 86400)),
+        )?;
+    }
+    let review = Arc::new(cleanup::collect(
+        root.clone(),
+        fs::canonicalize(&t.0)?,
+        entry_identity(&root)?,
+        std::time::SystemTime::now(),
+        &Cancellation::default(),
+    )?);
+    app.cache_locations
+        .view
+        .cleanup_selection
+        .set(&review, true);
+    app.cache_locations.view.review = Some(review.clone());
+    let ctx = |app: &App| {
+        let mut ctx = plugins::host::context(
+            app,
+            binding,
+            crate::presentation::layout::Rect::new(0, 0, 80, 25),
+            Instant::now(),
+        )
+        .unwrap();
+        ctx.active = true;
+        ctx
+    };
+    let first = |tool: &plugins::cache_directories::CacheDirectories, app: &App| {
+        let spec = tool.controls(&ctx(app));
+        let list = spec.controls.iter().find(|c| c.id == 10).unwrap();
+        let ControlKind::List { items, .. } = &list.kind else {
+            panic!()
+        };
+        (items.clone(), list.hits.clone())
+    };
+    let mut tool = plugins::cache_directories::CacheDirectories::default();
+    tool.prepare(&ctx(&app));
+    tool.event(E::Focus(16), &ctx(&app));
+    assert_eq!(
+        tool.controls(&ctx(&app))
+            .key(KeyEvent::new(K::Enter, KeyModifiers::NONE))
+            .unwrap()
+            .action,
+        Some(ctx(&app).target(16))
+    );
+    tool.event(E::Action(ActionId(16)), &ctx(&app));
+    assert!(first(&tool, &app).0[0].contains("big Ё"));
+    tool.event(E::Action(ActionId(16)), &ctx(&app));
+    let (items, hits) = first(&tool, &app);
+    assert!(items[0].contains("small"));
+    let crate::mouse::Target::Plugin(_, ActionId(hit)) = hits[0].1 else {
+        panic!()
+    };
+    let effects = tool.event(
+        E::Mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+            Some(ActionId(hit)),
+        ),
+        &ctx(&app),
+    );
+    for effect in effects {
+        if let plugins::Effect::CacheLocations {
+            generation,
+            action: requested,
+        } = effect
+        {
+            action(&mut app, binding, generation, requested);
+        }
+    }
+    let small = review
+        .paths
+        .iter()
+        .position(|p| p.ends_with("small"))
+        .unwrap();
+    assert!(!app.cache_locations.view.cleanup_selection.mask[small]);
+    let mask = app.cache_locations.view.cleanup_selection.mask.clone();
+    tool.event(E::Focus(15), &ctx(&app));
+    tool.event(E::Paste("BIG ё"), &ctx(&app));
+    assert_eq!(first(&tool, &app).0.len(), 1);
+    assert!(first(&tool, &app).0[0].contains("big Ё"));
+    assert_eq!(mask, app.cache_locations.view.cleanup_selection.mask);
+    assert_ne!(
+        tool.controls(&ctx(&app))
+            .key(KeyEvent::new(K::Enter, KeyModifiers::NONE))
+            .unwrap()
+            .action,
+        Some(ctx(&app).target(11))
+    );
+    tool.event(E::Paste("no-match"), &ctx(&app));
+    assert!(first(&tool, &app).0.is_empty());
+    assert!(tool.event(E::Action(ActionId(10)), &ctx(&app)).is_empty());
+    assert_eq!(mask, app.cache_locations.view.cleanup_selection.mask);
+    assert_eq!(fs::metadata(root.join("big Ё"))?.len(), 50);
     Ok(())
 }

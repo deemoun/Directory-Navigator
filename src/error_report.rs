@@ -68,6 +68,10 @@ impl Report {
             }
             io::ErrorKind::PermissionDenied => "Check access permissions for this path.",
             io::ErrorKind::StorageFull => "Free space on the destination filesystem, then retry.",
+            io::ErrorKind::ReadOnlyFilesystem => "A filesystem is read-only. Check the source and destination mount settings, or choose a writable destination.",
+            io::ErrorKind::FileTooLarge => "The file exceeds a filesystem or device limit. FAT32 files must be smaller than 4 GiB. Choose a destination that supports this file size.",
+            io::ErrorKind::NotConnected | io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted => "Check that the drive or connection is available. Refresh both locations and review completed items before starting another transfer.",
+            io::ErrorKind::NotADirectory => "Check that the source and destination parents are accessible directories; reconnect or remount the drive if necessary.",
             io::ErrorKind::AlreadyExists => {
                 "Choose another name, or confirm replacement where it is supported."
             }
@@ -101,6 +105,9 @@ impl Report {
             ));
         }
         text
+    }
+    pub(crate) fn advice_key(&self) -> &'static str {
+        self.advice
     }
     pub(crate) fn inline(&self, language: Language, width: u16) -> String {
         // Keep the explanation first. Full causes remain in the owned Help/details view.
@@ -240,5 +247,42 @@ mod tests {
         assert!(crate::help_text::MOVE.contains("Skipped sources remain"));
         assert!(crate::help_text::VIEWING.contains("above 64 MiB"));
         assert!(include_str!("file_tools/clipboard.rs").contains("2 * 1024 * 1024"));
+    }
+}
+
+#[cfg(test)]
+mod external_drive_tests {
+    use super::*;
+    #[test]
+    fn drive_advice_uses_typed_errors_preserves_causes_and_outcomes() {
+        for (kind, expected) in [
+            (io::ErrorKind::ReadOnlyFilesystem, "read-only"),
+            (io::ErrorKind::FileTooLarge, "FAT32"),
+            (io::ErrorKind::NotConnected, "drive or connection"),
+            (io::ErrorKind::BrokenPipe, "drive or connection"),
+            (io::ErrorKind::NotADirectory, "accessible directories"),
+        ] {
+            for language in [Language::English, Language::Russian] {
+                let report = Report::new(
+                    "Move did not finish.",
+                    "original external cause",
+                    "fallback",
+                )
+                .outcome(Outcome::Partial)
+                .io(kind);
+                let rendered = report.render(language);
+                assert!(rendered.contains("original external cause"));
+                assert!(report.render(Language::English).contains(expected));
+                assert!(!rendered.contains(language.text(Outcome::Unchanged.text())));
+            }
+        }
+        let unknown = Report::new(
+            "Move did not finish.",
+            "FAT32 disconnected read-only",
+            "fallback",
+        )
+        .io(io::ErrorKind::Other)
+        .render(Language::English);
+        assert!(unknown.contains("fallback"));
     }
 }

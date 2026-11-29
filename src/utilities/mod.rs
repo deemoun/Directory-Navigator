@@ -1,6 +1,7 @@
 pub mod calculator;
 pub mod characters;
 pub mod information;
+pub(crate) mod support_report;
 use crate::{app::App, menu};
 use characters::Page;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -23,6 +24,10 @@ pub enum Action {
     Page(Page),
     Cell(u8),
     Refresh,
+    ReportOpen,
+    ReportPaths,
+    ReportCopy,
+    ReportBack,
     InterfaceOpen,
     InterfaceAccept,
     InterfaceCancel,
@@ -54,6 +59,7 @@ pub struct State {
     pub size: (u16, u16),
     pub focus: usize,
     pub notice: String,
+    pub(crate) report: Option<support_report::Preview>,
 }
 pub fn open(app: &mut App, kind: Kind) {
     if kind == Kind::Calculator {
@@ -81,6 +87,7 @@ pub fn open(app: &mut App, kind: Kind) {
         app.utility_state_mut().chart.cells = cells;
     }
     app.utility_state_mut().notice.clear();
+    app.utility_state_mut().report = None;
     app.utility_state_mut().focus = 0;
     app.utility_state_mut().chart.focus = 0;
     if matches!(
@@ -153,6 +160,20 @@ fn refresh(app: &mut App) {
     }
 }
 pub fn poll(app: &mut App) -> bool {
+    let language = app.config.language;
+    if app
+        .utility_state()
+        .report
+        .as_ref()
+        .is_some_and(|r| r.language != language)
+    {
+        app.utility_state_mut()
+            .report
+            .as_mut()
+            .unwrap()
+            .rebuild(language);
+        return true;
+    }
     let owner = if app
         .desktop
         .tool(app.desktop.target())
@@ -214,7 +235,36 @@ pub fn action(app: &mut App, a: Action) {
         return;
     }
     match a {
+        Action::ReportOpen if app.utility_dialog() == Some(Kind::System) => {
+            let preview = support_report::Preview::capture(app);
+            app.utility_state_mut().report = Some(preview);
+            app.utility_state_mut().notice.clear();
+            app.utility_state_mut().focus = 5;
+        }
+        Action::ReportPaths => {
+            let language = app.config.language;
+            if let Some(report) = &mut app.utility_state_mut().report {
+                report.include_paths = !report.include_paths;
+                report.rebuild(language);
+            }
+        }
+        Action::ReportCopy => {
+            if let Some(report) = &app.utility_state().report {
+                let text = report.text();
+                crate::clipboard::copy(app, text);
+                app.utility_state_mut().notice = app
+                    .config
+                    .language
+                    .text("Report copied internally; system clipboard attempted when available.")
+                    .into();
+            }
+        }
+        Action::ReportBack => {
+            app.utility_state_mut().report = None;
+            app.utility_state_mut().focus = 2;
+        }
         Action::Close => {
+            app.utility_state_mut().report = None;
             app.set_utility_dialog(None);
             app.utility_state_mut().information = None;
         }
@@ -275,6 +325,33 @@ pub fn action(app: &mut App, a: Action) {
 }
 pub const CALCULATOR_HELP: &str = "Enter evaluates · Tab / Shift+Tab move focus\nAlt+P expression · Alt+E evaluate · Alt+C copy\nAlt+L close · F1 / Alt+H help\nUp/Down recall history while editing\nThe arrow button opens session history; Enter recalls\nDEC / HEX / BIN / OCT / EXP choose the copy format\nCtrl+C copies the full value to the internal clipboard\nLong values are shortened on screen, copied in full\nEXP is approximate scientific notation (15 significant digits)\nOperators: + - * / % ^ and parentheses\nFunctions: sqrt(), abs() · Bases: 0x, 0b, 0o\nOnly expressions are evaluated; commands are never run.";
 pub fn key(app: &mut App, key: KeyEvent) {
+    if app.utility_state().report.is_some() {
+        if crate::dialog_controls::key(app, key, crate::focus::Focus::Utility) {
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            action(app, Action::ReportCopy);
+            return;
+        }
+        if let Some(report) = &mut app.utility_state_mut().report {
+            let rows = report.rows;
+            match key.code {
+                KeyCode::Up => report.step(-1),
+                KeyCode::Down => report.step(1),
+                KeyCode::PageUp => report.step(-(rows as isize)),
+                KeyCode::PageDown => report.step(rows as isize),
+                KeyCode::Home => {
+                    report.offset = 0;
+                    report.horizontal = 0;
+                }
+                KeyCode::End => report.step(isize::MAX),
+                KeyCode::Left => report.horizontal = report.horizontal.saturating_sub(8),
+                KeyCode::Right => report.horizontal = report.horizontal.saturating_add(8).min(2048),
+                _ => {}
+            }
+        }
+        return;
+    }
     if let Some(info) = &mut app.utility_state_mut().information {
         if info.interface_choice.is_some() {
             match key.code {
@@ -347,6 +424,26 @@ pub fn key(app: &mut App, key: KeyEvent) {
     }
 }
 pub fn mouse(app: &mut App, event: MouseEvent, target: Option<crate::mouse::Target>) {
+    if app.utility_state().report.is_some() {
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(crate::mouse::Target::Utility(a)) = target {
+                    action(app, a);
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                if let Some(report) = &mut app.utility_state_mut().report {
+                    report.step(if event.kind == MouseEventKind::ScrollUp {
+                        -3
+                    } else {
+                        3
+                    });
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
     if app
         .utility_state()
         .information

@@ -355,6 +355,17 @@ pub(crate) fn prepare(app: &mut App, area: Rect) {
         {
             app.transfers.rows = usize::from(s.bounds.height.saturating_sub(14)).max(1);
         }
+        let report_rows = app
+            .desktop
+            .tool(id)
+            .and_then(|tool| tool.utility.report.as_ref())
+            .map(|_| {
+                app.desktop.render_as(id, || {
+                    crate::utilities::support_report::row_count(
+                        crate::utilities::support_report::viewport(app, area).height,
+                    )
+                })
+            });
         let t = app.desktop.tool_mut(id).unwrap();
         if let Some(tree) = t.state.directory_tree_mut() {
             // The spec excludes the native shadow row and reserves a usage summary.
@@ -385,6 +396,10 @@ pub(crate) fn prepare(app: &mut App, area: Rect) {
         if let Some(crate::file_tools::ToolDialog::Report(r)) = t.state.file_tools_mut() {
             r.rows = usize::from(s.bounds.height.saturating_sub(12)).max(1);
             r.fit();
+        }
+        if let Some(report) = &mut t.utility.report {
+            report.rows = report_rows.unwrap_or(1);
+            report.step(0);
         }
         if let Some(info) = &mut t.utility.information {
             info.rows = usize::from(s.bounds.height.saturating_sub(7)).max(1);

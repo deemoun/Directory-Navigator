@@ -64,6 +64,41 @@ command history, comparison filters/refresh, Transfer Center actions and visual
 polish. Implementation-stage records below retain their original validation
 versions and results; they are not claims of fresh 1.1.18 platform coverage.
 
+## Unreleased everyday diagnostics and review polish
+
+System Information adds a snapshot report preview and explicit clipboard copy.
+Paths are hidden by default; raw causes, credentials, connection details and
+command history are excluded. Enabled/compiled plugin states are included;
+external tools and devices are not probed. The existing OS/internal clipboard,
+ownership and focus paths are reused. Cleanup review adds case-insensitive
+relative-path search and Name/Size/Age ordering over captured metadata, preserving
+native checkbox identities and displaying selected bytes even for hidden matches.
+Free-space failures now retain StorageFull, and transfer advice uses typed
+read-only, file-too-large and connection errors. Details preserve original causes
+and progress, distinguish publication from Move source removal, and introduce no
+retry. No dependency, configuration or DN version change is made.
+
+Validation on macOS ARM64: the full native suite passed 1,526 tests (15 existing
+ignores), including 38 cache/cleanup tests, 22 utility tests and the 11-test
+cache/report terminal suite. The terminal suite also passed twice in focused
+runs. A real report End-navigation regression was corrected by sharing the
+prepared viewport between rendering and scrolling; search/sort Enter handling
+has regression coverage against accidental cleanup. Typed drive failures are
+injected in private fixtures, retaining original errors, progress and sources.
+
+Rust 1.100 strict all-target Clippy passed for default and combined acoustic/
+note-trainer features. No-default-features, 17 no-audio tests, 44 Python helpers,
+workflow-policy checks, local documentation links, formatting and diff checks
+passed. The normal locked release was rebuilt and reports 1.1.18; all 11 cache/
+report terminal tests passed against that exact binary with terminal restoration.
+No dependency, configuration or version bump, publication or CI run occurred.
+
+Linux x86_64/ARM64 and Windows cross-Clippy attempts stopped before DN in Ring:
+Linux cross-compilers and Windows SDK headers are missing on this host. Those
+checks are not passing platform CI evidence. Actual Linux cleanup, physical
+external-drive/disconnect tests and Windows runtime remain unavailable; native
+coverage uses private macOS PTYs and injected filesystem failures.
+
 ## Changes released in 1.1.18 — cache and temporary directories
 
 The default-enabled plugin offers inspection on macOS, Linux and Windows.

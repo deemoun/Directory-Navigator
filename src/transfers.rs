@@ -983,7 +983,7 @@ pub fn action(app: &mut App, action: Action) {
     }
     app.transfers.trim();
 }
-const HELP: &str = "Copy and Move run one at a time. Closing this window keeps transfers running. Cancel stops the selected request; completed items remain. Failure or cancellation pauses the queue. Continue queued starts waiting requests, without retrying failed work. Totals and remaining time are estimates. Existing files require confirmation by default. Ask merges existing folders and keeps unrelated contents. Explicit Refuse rejects existing top-level destinations; explicit Skip skips them without merging. Bluetooth send queues and accepted incoming files use this queue too. Incoming approval stays in the Bluetooth window; closing it stops new offers but keeps accepted work running. Lost final receipts mean delivery is unconfirmed; inspect the receiver before retrying.";
+const HELP: &str = "Copy and Move run one at a time. Closing this window keeps transfers running. Cancel stops the selected request; completed items remain. Failure or cancellation pauses the queue. Continue queued starts waiting requests, without retrying failed work. Totals and remaining time are estimates. Existing files require confirmation by default. Ask merges existing folders and keeps unrelated contents. Explicit Refuse rejects existing top-level destinations; explicit Skip skips them without merging. Bluetooth send queues and accepted incoming files use this queue too. Incoming approval stays in the Bluetooth window; closing it stops new offers but keeps accepted work running. Lost final receipts mean delivery is unconfirmed; inspect the receiver before retrying. Details and Copy details retain original errors, recorded counts and typed drive advice. Published Move destinations do not confirm source removal; check both locations before retrying.";
 fn cancel_selected(app: &mut App, now: Instant) {
     let Some(id) = app.transfers.selected else {
         return;
@@ -1112,6 +1112,11 @@ pub fn details(e: &Entry, lang: crate::localization::Language) -> String {
     if let Some(report) = e.error_report() {
         text.push_str(&report.render(lang));
         text.push('\n');
+        text.push_str(&format!("{}: {} · {}: {}\n{}\n",lang.text("Recorded processed items"), e.progress.files,lang.text("Skipped"),e.progress.skipped,lang.text("Unfinished items are not retried automatically. Review the remaining sources and destinations before starting another transfer.")));
+        if e.plan.kind == operations::Kind::Move {
+            text.push_str(lang.text("For moves, a published destination does not confirm source removal. Check both locations."));
+            text.push('\n');
+        }
     }
     for detail in &e.progress.details {
         text.push_str(&format!(
@@ -1724,5 +1729,53 @@ mod tests {
                 .contains(language.text("Free space on the destination filesystem, then retry.")));
         }
         Ok(())
+    }
+    #[test]
+    fn drive_failures_keep_recorded_progress_and_do_not_retry_or_remove_sources() {
+        for (kind, advice) in [
+            (io::ErrorKind::StorageFull, "Free space"),
+            (io::ErrorKind::ReadOnlyFilesystem, "read-only"),
+            (io::ErrorKind::FileTooLarge, "FAT32"),
+            (io::ErrorKind::NotConnected, "drive or connection"),
+        ] {
+            let (temp, mut app, id, queued) = fixture();
+            let e = app
+                .transfers
+                .entries
+                .iter_mut()
+                .find(|e| e.id == id)
+                .unwrap();
+            e.plan.kind = operations::Kind::Move;
+            e.started = Some(Instant::now());
+            e.progress.files = 2;
+            e.progress.skipped = 1;
+            fail(
+                &mut app,
+                id,
+                io::Error::new(kind, "private original error"),
+                Instant::now(),
+            );
+            let entry = app.transfers.entries.iter().find(|e| e.id == id).unwrap();
+            let text = details(entry, crate::localization::Language::English);
+            assert!(text.contains(advice) && text.contains("private original error"));
+            assert!(text.contains("Recorded processed items: 2"));
+            assert!(text.contains("does not confirm source removal"));
+            assert!(text.contains("Some destinations or source removals may already be complete."));
+            assert_eq!(entry.progress.skipped, 1);
+            assert!(app.transfers.paused);
+            assert_eq!(
+                app.transfers
+                    .entries
+                    .iter()
+                    .find(|e| e.id == queued)
+                    .unwrap()
+                    .status,
+                Status::Queued
+            );
+            assert_eq!(
+                std::fs::read_to_string(temp.0.join("source")).unwrap(),
+                "original"
+            );
+        }
     }
 }

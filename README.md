@@ -861,6 +861,28 @@ and unreadable entries. Limited/incomplete inspections are labelled even with no
 candidates; a failed inspection is not an empty result. Help retains the last
 cleanup summary and original errors after Analyze or Refresh.
 
+## Everyday diagnostics and review
+
+System Information → **Report…** previews a support report before copying it.
+Personal paths are hidden by default; **Include personal paths** is an explicit
+choice. Connection details, credentials, command history and raw error causes
+are excluded. The snapshot includes platform/build information, plugin enabled
+states and the last file-operation error kind and recorded progress. External
+tools are not probed; use Plugin diagnostics for their availability checks.
+Copy uses the OS clipboard with DN's internal fallback.
+
+Transfer errors give specific advice for read-only destinations, filesystem file-
+size limits, unavailable connections and insufficient free space. Transfer Center
+Details/Copy details retain original causes and recorded progress. A published
+Move destination does not prove the source was removed; inspect both locations.
+DN does not retry failed work automatically.
+
+Cleanup review provides **Find** and **Name / Size / Age** ordering, with large
+files or older files first. Search matches relative paths without case
+sensitivity and preserves all checkbox selections, including hidden matches.
+Select all/none applies to the entire review. The selected count and byte total
+remain visible; sorting retains the highlighted file where possible.
+
 ## License
 
 Directory Navigator is available under the [MIT license](LICENSE).

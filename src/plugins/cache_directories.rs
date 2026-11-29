@@ -20,6 +20,10 @@ pub(crate) struct CacheDirectories {
     review_focus: usize,
     review_cursor: usize,
     review_seen: Option<u64>,
+    review_query: String,
+    query_cursor: usize,
+    review_order: usize,
+    review_rows: Vec<usize>,
 }
 impl CacheDirectories {
     fn act(&mut self, id: usize, ctx: &Context) -> Vec<Effect> {
@@ -37,7 +41,18 @@ impl CacheDirectories {
                 Action::Open(self.row)
             }
             9 => Action::Clean(self.row),
-            10 => Action::ToggleClean(self.review_cursor),
+            10 => {
+                let Some(&index) = self.review_rows.get(self.review_cursor) else {
+                    return vec![];
+                };
+                Action::ToggleClean(index)
+            }
+            15 => return vec![],
+            16 => {
+                self.review_order = (self.review_order + 1) % 3;
+                self.prepare_review(ctx);
+                return vec![];
+            }
             13 => Action::SelectClean(true),
             14 => Action::SelectClean(false),
             11 => {
@@ -109,6 +124,39 @@ impl CacheDirectories {
             action,
         }]
     }
+    fn prepare_review(&mut self, ctx: &Context) {
+        let selected = self.review_rows.get(self.review_cursor).copied();
+        self.review_rows.clear();
+        if let Some(review) = &ctx.cache_locations.review {
+            let query = self.review_query.to_lowercase();
+            self.review_rows.extend(
+                review
+                    .paths
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| {
+                        p.strip_prefix(&review.root)
+                            .unwrap_or(p)
+                            .to_string_lossy()
+                            .to_lowercase()
+                            .contains(&query)
+                    })
+                    .map(|(i, _)| i),
+            );
+            self.review_rows.sort_by(|&a, &b| {
+                let order = match self.review_order {
+                    1 => review.sizes[b].cmp(&review.sizes[a]),
+                    2 => review.modified[a].cmp(&review.modified[b]),
+                    _ => std::cmp::Ordering::Equal,
+                };
+                order.then_with(|| review.paths[a].cmp(&review.paths[b]))
+            });
+        }
+        self.review_cursor = selected
+            .and_then(|index| self.review_rows.iter().position(|&i| i == index))
+            .unwrap_or(self.review_cursor)
+            .min(self.review_rows.len().saturating_sub(1));
+    }
     fn select(&mut self, row: usize, ctx: &Context) {
         self.row = row.min(ctx.cache_locations.rows.len().saturating_sub(1));
         self.selected = ctx
@@ -176,6 +224,10 @@ impl ToolPlugin for CacheDirectories {
             self.reviewing = true;
             self.review_focus = 12;
             self.review_cursor = 0;
+            self.review_query.clear();
+            self.query_cursor = 0;
+            self.review_order = 0;
+            self.prepare_review(ctx);
         }
 
         if self.observed != ctx.cache_locations.generation {
@@ -196,6 +248,11 @@ impl ToolPlugin for CacheDirectories {
     }
     fn uses_controls(&self, key: KeyEvent) -> bool {
         if self.reviewing {
+            if self.review_focus == 15
+                && !matches!(key.code, K::Tab | K::BackTab | K::Enter | K::Esc)
+            {
+                return false;
+            }
             return !(self.review_focus == 10
                 && matches!(
                     key.code,
@@ -248,15 +305,35 @@ impl ToolPlugin for CacheDirectories {
                 Event::Focus(id) => self.review_focus = id,
                 Event::Key(key) if key.code == K::F(1) => return self.act(7, ctx),
                 Event::Action(ActionId(id)) => return self.act(id, ctx),
+                Event::Key(key) if self.review_focus == 15 => {
+                    if self.review_query.chars().count() < 128 || !matches!(key.code, K::Char(_)) {
+                        crate::dialog::edit_input(
+                            &mut self.review_query,
+                            &mut self.query_cursor,
+                            key.code,
+                        );
+                        self.prepare_review(ctx);
+                    }
+                }
+                Event::Paste(value) if self.review_focus == 15 => {
+                    let room = 128_usize.saturating_sub(self.review_query.chars().count());
+                    let clean: String = value
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(room)
+                        .collect();
+                    crate::dialog::paste_input(
+                        &mut self.review_query,
+                        &mut self.query_cursor,
+                        &clean,
+                    );
+                    self.prepare_review(ctx);
+                }
                 Event::Key(key) if self.review_focus == 10 => {
                     if key.code == K::Char(' ') {
                         return self.act(10, ctx);
                     }
-                    let last = ctx
-                        .cache_locations
-                        .review
-                        .as_ref()
-                        .map_or(0, |r| r.paths.len().saturating_sub(1));
+                    let last = self.review_rows.len().saturating_sub(1);
                     self.review_cursor = match key.code {
                         K::Up => self.review_cursor.saturating_sub(1),
                         K::Down => (self.review_cursor + 1).min(last),
@@ -273,11 +350,7 @@ impl ToolPlugin for CacheDirectories {
                         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
                     ) =>
                 {
-                    let last = ctx
-                        .cache_locations
-                        .review
-                        .as_ref()
-                        .map_or(0, |r| r.paths.len().saturating_sub(1));
+                    let last = self.review_rows.len().saturating_sub(1);
                     self.review_cursor = if mouse.kind == MouseEventKind::ScrollDown {
                         (self.review_cursor + 1).min(last)
                     } else {
@@ -288,7 +361,14 @@ impl ToolPlugin for CacheDirectories {
                     if mouse.kind == MouseEventKind::Down(MouseButton::Left) && id >= 1000 =>
                 {
                     self.review_focus = 10;
-                    self.review_cursor = id - 1000;
+                    let Some(row) = self
+                        .review_rows
+                        .iter()
+                        .position(|&index| index == id - 1000)
+                    else {
+                        return vec![];
+                    };
+                    self.review_cursor = row;
                     return self.act(10, ctx);
                 }
                 _ => {}
@@ -570,7 +650,7 @@ impl CacheDirectories {
             r,
             self.review_focus,
             lang.text("Review cache cleanup"),
-            11,
+            if self.review_focus == 15 { 15 } else { 11 },
             12,
         );
         let Some(review) = ctx.cache_locations.review.as_ref() else {
@@ -579,7 +659,7 @@ impl CacheDirectories {
         let styles = ctx
             .palette
             .styles_for(crate::palette::theme::Group::Dialogs);
-        s.caption(Paragraph::new(lang.text("Only reviewed regular cache files at least 7 days old. Directories and recent files are kept. Cache files may still be in use.")).style(styles(0x70)).wrap(crate::painting::Wrap { trim: false }), Rect::new(r.x+2, r.y+1, r.width-4, 3));
+        s.caption(Paragraph::new(format!("{} {}",lang.text("Only regular cache files at least 7 days old. Cache files may still be in use."),lang.text("Filtering keeps all checkboxes, including hidden matches. Select all/none applies to the entire review."))).style(styles(0x70)).wrap(crate::painting::Wrap { trim: false }), Rect::new(r.x+2, r.y+1, r.width-4, 3));
         s.caption(
             Paragraph::new(crate::filesystem::display_name(
                 &review.root.to_string_lossy(),
@@ -587,26 +667,63 @@ impl CacheDirectories {
             .style(styles(0x70)),
             Rect::new(r.x + 2, r.y + 4, r.width - 4, 1),
         );
-        let cursor = self.review_cursor.min(review.paths.len().saturating_sub(1));
+        s.caption(
+            Paragraph::new(lang.text("Find:")).style(styles(0x70)),
+            Rect::new(r.x + 2, r.y + 5, 7, 1),
+        );
+        let col = crate::presentation::text::Line::from(
+            &self.review_query[..self.query_cursor.min(self.review_query.len())],
+        )
+        .width();
+        s.control(Control::new(
+            15,
+            Rect::new(r.x + 9, r.y + 5, 28, 1),
+            ControlKind::ScrolledInput {
+                value: self.review_query.clone(),
+                scroll: col.saturating_sub(27),
+            },
+            ctx.target(15),
+        ));
+        if self.review_focus == 15 {
+            s.cursor = Some((r.x + 9 + col.min(27) as u16, r.y + 5));
+        }
+        let mut ordering = Control::new(
+            16,
+            Rect::new(r.x + 39, r.y + 5, r.width.saturating_sub(41), 1),
+            ControlKind::Choice(vec![lang
+                .text(match self.review_order {
+                    1 => "Size: largest first",
+                    2 => "Age: oldest first",
+                    _ => "Name: ascending",
+                })
+                .into()]),
+            ctx.target(16),
+        );
+        ordering.enter_action = true;
+        s.control(ordering);
+        let cursor = self
+            .review_cursor
+            .min(self.review_rows.len().saturating_sub(1));
         let offset = cursor.saturating_sub(6);
         // Prepare only the visible slice; large reviews never format every path per frame.
-        let items: Vec<String> = review
-            .paths
+        let items: Vec<String> = self
+            .review_rows
             .iter()
             .skip(offset)
             .take(7)
-            .enumerate()
-            .map(|(visible, p)| {
+            .map(|&index| {
+                let p = &review.paths[index];
                 let checked = ctx
                     .cache_locations
                     .cleanup_selection
                     .mask
-                    .get(offset + visible)
+                    .get(index)
                     .copied()
                     .unwrap_or(false);
                 format!(
-                    "[{}] {}",
+                    "[{}] {} · {}",
                     if checked { 'x' } else { ' ' },
+                    crate::directory_tree::usage::bytes(u128::from(review.sizes[index])),
                     crate::filesystem::display_name(
                         &p.strip_prefix(&review.root).unwrap_or(p).to_string_lossy()
                     )
@@ -624,22 +741,29 @@ impl CacheDirectories {
             },
             ctx.target(10),
         );
-        list.hits = (offset..(offset + 7).min(review.paths.len()))
-            .map(|i| {
+        list.hits = self
+            .review_rows
+            .iter()
+            .enumerate()
+            .skip(offset)
+            .take(7)
+            .map(|(i, &index)| {
                 (
                     Rect::new(bounds.x, bounds.y + (i - offset) as u16, bounds.width, 1),
-                    ctx.target(1000 + i),
+                    ctx.target(1000 + index),
                 )
             })
             .collect();
         s.control(list);
         let selection = &ctx.cache_locations.cleanup_selection;
         let summary = format!(
-            "{} {}/{} · {}{}",
+            "{} {}/{} · {} · {} {}{}",
             lang.text("Selected:"),
             selection.count,
             review.paths.len(),
             crate::directory_tree::usage::bytes(selection.bytes),
+            lang.text("Shown:"),
+            self.review_rows.len(),
             if review.partial() {
                 lang.text(" · partial inspection")
             } else {
@@ -684,4 +808,4 @@ impl CacheDirectories {
     }
 }
 
-const CLEANUP_HELP: &str = "Where Clean… is offered, select the user-cache row to review regular files unchanged for at least 7 days. Only privately controlled cache data beneath your home folder is eligible. Recent files, directories, links, hard links, mounted paths, system locations, applications and backups are kept. Review defaults to Cancel. Move to Trash rechecks identities and changes; it never permanently deletes files. Stop or closing cancels remaining work; completed moves remain in Trash. Trash can retain the same disk space until emptied separately. Reviews are bounded to 10,000 files, 100,000 entries, 20,000 directories, 512 levels and 4 MiB of paths; partial reviews are labelled. Files start selected; Space or a click toggles a file, Select all/none updates the draft, and Move to Trash requires a selection. Preparation shows scanned/eligible counts. Recent, excluded and unreadable entries have separate counters. Partial inspections and failures are distinct from an empty complete inspection. Help retains the last cleanup outcome, selected/confirmed/unselected counts, native root and original errors through Analyze and Refresh.";
+const CLEANUP_HELP: &str = "Where Clean… is offered, select the user-cache row to review regular files unchanged for at least 7 days. Only privately controlled cache data beneath your home folder is eligible. Recent files, directories, links, hard links, mounted paths, system locations, applications and backups are kept. Review defaults to Cancel. Move to Trash rechecks identities and changes; it never permanently deletes files. Stop or closing cancels remaining work; completed moves remain in Trash. Trash can retain the same disk space until emptied separately. Reviews are bounded to 10,000 files, 100,000 entries, 20,000 directories, 512 levels and 4 MiB of paths; partial reviews are labelled. Files start selected; Space or a click toggles a file, Select all/none updates the draft, and Move to Trash requires a selection. Preparation shows scanned/eligible counts. Recent, excluded and unreadable entries have separate counters. Partial inspections and failures are distinct from an empty complete inspection. Help retains the last cleanup outcome, selected/confirmed/unselected counts, native root and original errors through Analyze and Refresh. Find narrows visible paths without changing checkboxes. Sort by Name, Size (largest first) or Age (oldest first); sorting preserves the highlighted file where possible. Select all/none applies to the entire review, including hidden matches.";

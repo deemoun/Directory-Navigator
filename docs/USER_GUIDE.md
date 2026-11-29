@@ -498,6 +498,17 @@ Like saving a new editor file, complete list publication requires filesystem har
 Utilities also provides separate System Information and Network Information windows.
 Information dialogs are read-only snapshots;
 Refresh updates them. Unsupported or denied native fields display their errors.
+
+System Information → **Report…** opens a bounded, scrollable report snapshot.
+Review it before **Copy report**; **Back** or Esc returns to System Information.
+Personal paths are hidden unless **Include personal paths** is selected, and
+reopening the report resets that choice. Connection details, credentials,
+command history and raw external causes are never included, even with paths
+shown. Only the last file-operation's typed error and recorded counters are
+summarized. Plugin entries describe enabled/compiled states; the report does not
+probe tools or devices. Use Plugin diagnostics for executable checks and
+Transfer Center Details for original local causes. Copy uses the OS/internal
+clipboard bridge. The report is session-only and is not sent automatically.
 Calculator and character-table Copy share the editor's system/internal clipboard (Ctrl+V).
 
 The character table (Ctrl+B) uses Turbo Vision's native Table control. Choose
@@ -2497,3 +2508,29 @@ review, never unknown or excluded entries. Selected bytes use captured metadata;
 changing an unchecked file does not prevent unrelated checked files from moving.
 Cancelled/failed jobs keep confirmed moves in Trash, report unchecked and
 unconfirmed counts accurately, and never retry or permanently delete files.
+
+### Cleanup review search and sorting
+
+Find filters the captured review's relative paths without case sensitivity.
+Name sorts ascending; Size places larger files first; Age places older modified
+times first. These controls do not reread files or change checkbox selections.
+Hidden checked files remain included: Select all/none operates on the entire
+review. The selected count and apparent-byte total remain visible alongside the
+shown count. Sorting preserves the highlighted native file where possible.
+Search input is bounded to 128 characters. Enter in Find never confirms cleanup.
+
+### External-drive transfer errors
+
+Free-space checks preserve a typed insufficient-space result and retain the
+original cause when the capacity query fails. Typed read-only, file-size-limit
+and connection errors receive applicable advice; a generic I/O error is not
+assumed to prove disconnection or an unsupported filesystem operation. FAT32's
+per-file limit is explained for a file-too-large error, without guessing the
+filesystem from its name. These are advisory explanations, not new driver probes.
+
+Transfer Center Details and Copy details retain recorded item/skip counts,
+phases, original causes and established publication outcomes. Copied/published
+Move destinations do not prove all source removals completed. Review both
+locations before starting another transfer. Completed items remain after failure
+or cancellation, and failed work is not retried automatically. Durability
+warnings after publication keep their existing separate handling.

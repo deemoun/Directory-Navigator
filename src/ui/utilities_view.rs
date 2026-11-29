@@ -29,6 +29,7 @@ fn button(spec: &mut DialogSpec<'_>, app: &App, rect: Rect, label: &str, action:
         Action::Page(Page::Ascii) => 1,
         Action::Page(Page::Cp437) => 2,
         Action::Copy => 3,
+        Action::ReportOpen => 2,
         Action::Close if app.utility_dialog() == Some(Kind::Characters) => 4,
         Action::Close => 1,
         _ => 0,
@@ -54,6 +55,72 @@ pub(crate) fn utility_spec(app: &App, area: Rect) -> Option<DialogSpec<'_>> {
     };
     let width = area.width.saturating_sub(4).min(100);
     let rect = crate::tool_windows::bounds(app, area, width, height);
+    if let Some(report) = &app.utility_state().report {
+        let rect = crate::utilities::support_report::viewport(app, area);
+        let lang = app.config.language;
+        let mut spec = DialogSpec::new(
+            rect,
+            scope(app, crate::focus::Focus::Utility)?,
+            app.utility_state().focus,
+            lang.text("Diagnostic report"),
+            Target::Utility(Action::ReportBack),
+            Target::Utility(Action::ReportBack),
+        );
+        let x = rect.x + 2;
+        let width = rect.width.saturating_sub(4);
+        spec.control(Control::new(
+            3,
+            Rect::new(x, rect.y + 1, width, 1),
+            ControlKind::Checkbox {
+                caption: lang.text("Include personal paths").into(),
+                checked: report.include_paths,
+            },
+            Target::Utility(Action::ReportPaths),
+        ));
+        let rows = crate::utilities::support_report::row_count(rect.height);
+        for (row, line) in report
+            .lines
+            .iter()
+            .skip(report.offset)
+            .take(rows)
+            .enumerate()
+        {
+            spec.caption(
+                Paragraph::new(line.clone())
+                    .scroll((0, report.horizontal))
+                    .style(dos(theme::TEXT)),
+                Rect::new(x, rect.y + 3 + row as u16, width, 1),
+            );
+        }
+        spec.caption(
+            Paragraph::new(lang.text("Preview only · ↑↓ PgUp/PgDn scroll · ←→ pan"))
+                .style(dos(theme::TEXT)),
+            Rect::new(x, rect.bottom().saturating_sub(4), width, 1),
+        );
+        spec.caption(
+            Paragraph::new(app.utility_state().notice.clone()).style(dos(theme::TEXT)),
+            Rect::new(x, rect.bottom().saturating_sub(3), width, 1),
+        );
+        let labels = [lang.text("Copy report"), lang.text("Back")];
+        let bounds = theme::button_row(
+            Rect::new(x, rect.bottom().saturating_sub(2), width, 1),
+            &labels,
+            16,
+            1,
+        );
+        for ((id, action), bounds) in [(4, Action::ReportCopy), (5, Action::ReportBack)]
+            .into_iter()
+            .zip(bounds)
+        {
+            spec.control(Control::new(
+                id,
+                bounds,
+                ControlKind::Button(labels[id - 4].into()),
+                Target::Utility(action),
+            ));
+        }
+        return Some(spec);
+    }
     let title = match kind {
         Kind::Calculator => " Calculator ",
         Kind::Characters => " ASCII / DOS CP437 Table ",
@@ -320,6 +387,20 @@ pub(crate) fn utility_spec(app: &App, area: Rect) -> Option<DialogSpec<'_>> {
                 " [ Refresh ] ",
                 Action::Refresh,
             );
+            if kind == Kind::System {
+                button(
+                    &mut spec,
+                    app,
+                    Rect::new(
+                        rect.x + rect.width.saturating_sub(20) / 2,
+                        rect.bottom() - 2,
+                        20,
+                        1,
+                    ),
+                    "Report…",
+                    Action::ReportOpen,
+                );
+            }
             button(
                 &mut spec,
                 app,

@@ -219,3 +219,49 @@ fn cache_cleanup_review_cancel_trash_and_terminal_restoration() -> io::Result<()
     )?;
     s.finish()
 }
+
+#[test]
+fn diagnostic_report_preview_copy_back_resize_and_terminal_restoration() -> io::Result<()> {
+    let mut s = Session::with_preferences_environment(
+        "support-report",
+        "[interface]\nshow_clock=false\n",
+        &[],
+    )?;
+    s.wait("manager ready", Session::command_prompt_active)?;
+    s.send(b"\x1buy", "system information", |s| {
+        s.text().contains("System Information") && s.text().contains("Report…")
+    })?;
+    click(&mut s, "Report…", "diagnostic preview", |s| {
+        s.text().contains("Diagnostic report") && s.text().contains("Include personal paths")
+    })?;
+    click(&mut s, "Copy report", "copy safe report", |s| {
+        s.text().contains("Report copied internally")
+    })?;
+    s.send(b"\x1b[F", "last report rows", |s| {
+        s.text().contains("Personal paths hidden.")
+    })?;
+    s.resize(110, 34)?;
+    s.resize(80, 25)?;
+    click(
+        &mut s,
+        "Include personal paths",
+        "explicit path inclusion",
+        |s| s.text().contains("[X]"),
+    )?;
+    s.send(b"\x1b[F", "private report path preview", |s| {
+        s.text().contains("Personal paths included")
+    })?;
+    s.send(b"\x1b", "back to system snapshot", |s| {
+        s.text().contains("System Information") && !s.text().contains("Include personal paths")
+    })?;
+    click(&mut s, "Report…", "reopened report hides paths", |s| {
+        s.text().contains("Diagnostic report") && s.text().contains("[ ] Include personal paths")
+    })?;
+    // Separate observable transitions: adjacent ESC bytes are not guaranteed
+    // to decode as two independent key presses in every terminal transport.
+    s.send(b"\x1b", "close reopened report", |s| {
+        s.text().contains("System Information") && !s.text().contains("Include personal paths")
+    })?;
+    s.send(b"\x1b", "return to manager", Session::command_prompt_active)?;
+    s.finish()
+}
