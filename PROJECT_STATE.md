@@ -1,16 +1,53 @@
 # Directory Navigator
 
-## Current status — 1.1.18 release preparation
+## Current status — published stable 1.1.18
 
-The manifest and root lockfile now target **1.1.18**, not yet published. This
-candidate includes the cache-location inventory and reviewed Linux user-cache
-cleanup, per-file selection, progress, partial-result explanations and retained
-outcomes. It also carries the existing unreleased extension filter picker
-and optional Note Trainer work. Acoustic and Note Trainer
-remain outside default builds. No configuration-version change is introduced.
-This is a preparation candidate; publication remains a separate manual action.
+Directory Navigator **1.1.18 is published** on
+[crates.io](https://crates.io/crates/directory-navigator/1.1.18). Locked publication
+used Rust 1.100 (`cargo +1.100.0 publish --locked`, with incremental compilation
+disabled). Cargo confirmed registry availability; an independent public crates.io
+API lookup confirmed version 1.1.18 is available and not yanked.
 
-### Last published release — stable 1.1.17
+This release includes cache-location inspection on macOS, Linux and Windows,
+reviewed Linux user-cache cleanup, the extension filter picker and optional Note
+Trainer. Acoustic and Note Trainer remain outside default builds; both plugins
+are experimental and disabled by default. No configuration-version change was
+introduced. Normal builds include music audio support. DOS launcher and Video
+Merge remain opt-in; Video Merge has no Experimental label. Bluetooth transfers
+is enabled by default while preserving explicit disabled choices. Enabling
+plugins does not start receivers, open audio/Bluetooth devices or launch games
+automatically.
+
+See the [English README](README.md), [Russian README](README.ru.md) and
+[user guide](docs/USER_GUIDE.md) for supported workflows, installation, controls,
+safeguards and limits.
+
+### 1.1.18 local release validation and coverage
+
+Release-candidate validation on macOS ARM64 passed **746 core release-gate tests**
+(7 existing ignores), **17 no-audio player/settings tests**, **10 cache terminal
+tests against the rebuilt release**, and **44 Python helper tests**. Strict Rust
+1.100 all-target Clippy, no-default-features, formatting and diff checks passed.
+The locked normal release executable reported `Directory Navigator 1.1.18`;
+terminal checks included restoration after exit.
+
+The publish dry run verified the 515-file crate and compiled its packaged sources
+using Rust 1.100. All 513 non-generated archive inputs matched the checkout;
+sources, locales, documentation and dependency notices were included. Initial
+verification attempts with the default compiler stalled without diagnostics;
+disabling incremental caching alone did not resolve the stall. Verification and
+publication succeeded with Rust 1.100. The cause of the earlier stall was not
+established.
+
+Actual Linux cleanup and Windows runtime checks were unavailable. Full Linux
+x86_64/ARM64 cross-checks were blocked by missing cross-compilers; Windows checks
+were blocked by missing SDK headers in Ring. Isolated Linux mount-query checks
+and Windows test-helper compiler checks are limited evidence, not full DN builds,
+runtime validation or platform CI results. No CI workflow was started for these
+local checks or publication. Earlier implementation-stage full-suite counts below
+are historical; they are not fresh 1.1.18 release runs.
+
+### Historical publication — stable 1.1.17
 
 Directory Navigator **1.1.17 is published** on
 [crates.io](https://crates.io/crates/directory-navigator/1.1.17). Publication used
@@ -25,20 +62,21 @@ the portable PNG/JPEG/WebP viewer, shared DOS settings and saved Windows 9x imag
 profiles, optional extra DOS drives and window-resolution controls, persistent
 command history, comparison filters/refresh, Transfer Center actions and visual
 polish. Implementation-stage records below retain their original validation
-versions and results; they are not claims of fresh 1.1.17 platform coverage.
+versions and results; they are not claims of fresh 1.1.18 platform coverage.
 
-Normal builds include music audio support. Acoustic remains an optional build
-feature excluded from default builds, and its plugin is disabled by default.
-DOS launcher and Video Merge remain opt-in; Video Merge has no Experimental label.
-Bluetooth transfers is enabled by default while preserving explicit disabled
-choices. Enabling plugins does not start receivers, open audio/Bluetooth devices
-or launch games automatically.
+## Changes released in 1.1.18 — cache and temporary directories
 
-See the [English README](README.md), [Russian README](README.ru.md) and
-[user guide](docs/USER_GUIDE.md) for supported workflows, installation, controls,
-safeguards and limits.
+The default-enabled plugin offers inspection on macOS, Linux and Windows.
+Recursive analysis starts only through Analyze/Analyze all, runs in the
+background, and labels partial or stale apparent-size measurements explicitly.
+Locations can overlap, so there is no grand total or claim of reclaimable space.
 
-## Unreleased cache and temporary directories
+Linux Clean… reviews privately controlled regular user-cache files unchanged for
+at least seven days. Per-file selections and Select all/none determine which
+files are moved to Trash; confirmation defaults to Cancel. Captured identities
+are checked again. There is no permanent-delete fallback or arbitrary-folder
+cleanup. Stopping keeps confirmed Trash moves and cancels remaining work;
+directories, links, mounts, recent files and protected locations are excluded.
 
 Cleanup polish adds host-owned per-file selections, Select all/none, checked-only
 execution against captured identities, throttled preparation counters, and
@@ -46,6 +84,9 @@ distinct empty/partial/failed inspection messages. Unreadable entries retain the
 first original cause separately from recent files and policy exclusions. Typed
 last-cleanup reports retain selected/confirmed/unselected counts and errors
 through Analyze/Refresh; unconfirmed work is not described as retained sources.
+
+### Historical cleanup polish and compatibility validation
+
 Validation on macOS ARM64: all 37 focused cache/cleanup tests and the full native
 run passed (1,521 passed, 15 existing ignores). Rust 1.100 strict all-target Clippy
 passed for default and combined acoustic/note-trainer features. No-default-features,
@@ -169,7 +210,7 @@ expectations changed. Linux x86_64/ARM64 and Windows cross-checks remain blocked
 by missing cross-compilers/SDK headers; those runtime checks are unavailable.
 No version/dependency/configuration changes or CI runs were made.
 
-## Unreleased optional Note Trainer
+## Changes released in 1.1.18 — optional Note Trainer
 
 The new `note_trainer` plugin is experimental and default-disabled. Its independent
 `note-trainer` feature reuses CPAL 0.17.3 without enabling acoustic transfers or
@@ -182,10 +223,13 @@ recordings, network use or persistent lesson data. Host-owned supervised workers
 bounded PCM/mailboxes and owner/generation checks preserve responsiveness and
 reject retired results. Closing, disabling and quitting cancel capture.
 
-The feature is source-only and not part of published 1.1.17. Separate normal and
-Note Trainer release outputs preserve the default build. Hardware microphone,
+The feature is included in the 1.1.18 crate but requires an explicit
+`--features note-trainer` build. Separate normal and Note Trainer release outputs
+preserve the default build. Hardware microphone,
 instrument and platform reliability must be reported separately from synthetic
 DSP, mock-worker and terminal checks; no real-device reliability is claimed.
+
+### Historical Note Trainer implementation validation
 
 Local validation for this change on macOS ARM64: the full native suite passed
 (1,471 passed, 15 ignored). The optional feature passed its ten focused library
@@ -205,7 +249,7 @@ Windows was blocked by missing SDK headers in the existing Ring dependency.
 Linux/Windows runtime and real microphone/instrument checks remain pending;
 no CI workflow was started.
 
-## Unreleased extension filter picker
+## Changes released in 1.1.18 — extension filter picker
 
 The existing Filename filter dialog adds Wildcard / File types modes with
 multi-selection, exact native extension matching and Show/Hide selected. Counts
@@ -215,7 +259,9 @@ pane are preserved. Clear changes only the draft; Cancel leaves the live filter.
 The picker is bounded to 256 types and 4 KiB of serialized selection. Optional
 session fields preserve typed filters without changing the configuration version;
 archive/remote origin restoration carries them alongside the existing wildcard.
-The application version remains 1.1.17; this work is not in the published crate.
+The picker ships in 1.1.18 without changing the configuration version.
+
+### Historical extension-filter implementation validation
 
 Local validation on macOS ARM64: the full native suite passed **1,453 tests**,
 with **15 existing opt-in tests ignored**, including the core release-gate and
