@@ -187,24 +187,30 @@ pub fn is_app_bundle(path: &Path) -> bool {
 
 /// The About link is a fixed HTTPS destination, never interpreted as a file or shell command.
 pub(crate) fn launch_repository(_path: &Path) -> io::Result<Launched> {
+    launch_web(crate::dialog::REPOSITORY_URL)
+}
+pub(crate) fn launch_release(_path: &Path) -> io::Result<Launched> {
+    launch_web(crate::update_check::RELEASE_URL)
+}
+fn launch_web(url: &'static str) -> io::Result<Launched> {
     #[cfg(windows)]
     {
-        windows_open(Path::new(crate::dialog::REPOSITORY_URL))?;
+        windows_open(Path::new(url))?;
         Ok(Launched::Submitted)
     }
     #[cfg(not(windows))]
     {
-        repository_command().spawn().map(Launched::Process)
+        repository_command(url).spawn().map(Launched::Process)
     }
 }
 #[cfg(not(windows))]
-fn repository_command() -> Command {
+fn repository_command(url: &str) -> Command {
     #[cfg(target_os = "macos")]
     let mut command = Command::new("/usr/bin/open");
     #[cfg(not(target_os = "macos"))]
     let mut command = Command::new("xdg-open");
     command
-        .arg(crate::dialog::REPOSITORY_URL)
+        .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -286,7 +292,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn about_repository_is_one_literal_https_argument_without_a_shell() {
-        let command = repository_command();
+        let command = repository_command(crate::dialog::REPOSITORY_URL);
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             vec![std::ffi::OsStr::new(crate::dialog::REPOSITORY_URL)]

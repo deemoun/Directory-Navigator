@@ -5,6 +5,10 @@ repository. It never signs, uploads, publishes repository indexes, changes the
 application version, or installs anything on the build host. Existing release
 workflows remain manual and unchanged.
 
+Packages also install the DN desktop entry and `hicolor` theme icons. These
+start DN in a terminal emulator and do not register it as the default file
+manager. See [desktop packaging](DESKTOP_PACKAGING.md).
+
 ## Build environment
 
 Use a **native Debian or Ubuntu GNU/Linux environment** for each architecture:

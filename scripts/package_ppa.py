@@ -18,10 +18,10 @@ import package_deb as deb
 
 NAME = deb.NAME
 TEMPLATES = ("control", "rules", "install", "docs", "manpages", "source/format")
-ROOT_FILES = {"Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "README.ru.md",
+ROOT_FILES = {"build.rs", "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "README.ru.md",
               "THIRD_PARTY_NOTICES.md", "AGENTS.md", "PROJECT_STATE.md", ".cargo/config.toml"}
 SOURCE_DIRS = ("src/", "tests/", "locales/", "docs/", "scripts/", "packaging/debian/",
-               "packaging/ppa/", ".github/workflows/", ".github/scripts/")
+               "packaging/ppa/", "packaging/icons/", "packaging/linux/", "packaging/macos/", ".github/workflows/", ".github/scripts/")
 HELPERS = {"scripts/package_ppa.py", "scripts/test_package_ppa.py"}
 
 

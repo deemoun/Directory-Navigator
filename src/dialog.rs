@@ -140,6 +140,9 @@ pub fn prompt_help(app: &mut crate::app::App) {
 pub fn message_key(app: &mut crate::app::App, code: crossterm::event::KeyCode) {
     use crossterm::event::KeyCode;
     match code {
+        KeyCode::Char('u' | 'U') if app.last_dialog().is_some_and(Dialog::is_about) => {
+            crate::update_check::open_release(app);
+        }
         KeyCode::Char('g' | 'G') if app.last_dialog().is_some_and(Dialog::is_about) => {
             open_repository(app)
         }

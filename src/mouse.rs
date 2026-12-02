@@ -53,6 +53,7 @@ pub enum Target {
     Entry(usize, usize),
     CloseDialog,
     AboutRepository,
+    AboutRelease,
     SubmitPrompt,
     Copy(crate::copy_dialog::Action),
     CopyHistory(usize),
@@ -335,6 +336,9 @@ fn handle_mouse(app: &mut App, event: MouseEvent) {
             return;
         }
         match event.kind {
+            MouseEventKind::Down(MouseButton::Left) if target == Some(Target::AboutRelease) => {
+                crate::update_check::open_release(app)
+            }
             MouseEventKind::Down(MouseButton::Left) if target == Some(Target::AboutRepository) => {
                 crate::dialog::open_repository(app)
             }

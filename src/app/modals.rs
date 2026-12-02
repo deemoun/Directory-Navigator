@@ -3,7 +3,11 @@ use super::App;
 use crate::dialog::Dialog;
 
 impl App {
-    pub fn push_dialog(&mut self, dialog: Dialog) {
+    pub fn push_dialog(&mut self, mut dialog: Dialog) {
+        if dialog.is_about() {
+            self.update_check.start();
+            crate::update_check::decorate(&self.update_check, self.config.language, &mut dialog);
+        }
         if dialog.title.to_ascii_lowercase().contains("help") && !crate::windowing::blocked(self) {
             let source = self.desktop.target();
             crate::tool_windows::open(self, crate::tool_windows::Kind::Help, None);

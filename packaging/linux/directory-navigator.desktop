@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Directory Navigator
+GenericName=Terminal file manager
+GenericName[ru]=Терминальный файловый менеджер
+Comment=Browse files with Directory Navigator
+Comment[ru]=Работа с файлами в Directory Navigator
+Exec=dn
+TryExec=dn
+Icon=directory-navigator
+Terminal=true
+StartupNotify=false
+Categories=System;FileManager;
+Keywords=files;terminal;commander;

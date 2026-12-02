@@ -24,10 +24,16 @@ NAME = "directory-navigator"
 DOC = f"usr/share/doc/{NAME}/"
 DOCUMENTS = {DOC + name: source for name, source in [
     ("README.md", "README.md"), ("README.ru.md", "README.ru.md"),
-    ("USER_GUIDE.md", "docs/USER_GUIDE.md"), ("LICENSE", "LICENSE"),
+    ("USER_GUIDE.md", "docs/USER_GUIDE.md"), ("DESKTOP_PACKAGING.md", "docs/DESKTOP_PACKAGING.md"), ("LICENSE", "LICENSE"),
     ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md")]}
 DOCUMENTS["usr/share/man/man1/dn.1"] = "packaging/debian/dn.1"
 DOCUMENTS[DOC + "copyright"] = "packaging/debian/copyright"
+
+
+DESKTOP_ASSETS = {"usr/share/applications/directory-navigator.desktop": "packaging/linux/directory-navigator.desktop"}
+for size in (16, 32, 48, 64, 128, 256, 512, 1024):
+    path = f"icons/hicolor/{size}x{size}/apps/directory-navigator.png"
+    DESKTOP_ASSETS["usr/share/" + path] = "packaging/" + path
 
 
 def run(args, cwd=None):
@@ -126,6 +132,8 @@ def member_name(member):
 def payload(contents, root, binary):
     seen, canonical = set(), set()
     directories = {".", "usr", "usr/bin", "usr/share", "usr/share/doc", DOC.rstrip("/"), "usr/share/man", "usr/share/man/man1"}
+    for name in DESKTOP_ASSETS:
+        directories.update(str(p) for p in PurePosixPath(name).parents if str(p) != ".")
     for member in contents:
         name = member_name(member)
         if name in seen:
@@ -148,6 +156,10 @@ def payload(contents, root, binary):
                 with binary.open("xb") as dest:
                     shutil.copyfileobj(stream, dest)
                 binary.chmod(0o755)
+            elif name in DESKTOP_ASSETS:
+                expected = (root / DESKTOP_ASSETS[name]).read_bytes()
+                if member.mode != 0o644 or stream.read(len(expected) + 1) != expected:
+                    raise ValueError(f"Desktop asset differs from source: {name}")
             elif normalized in DOCUMENTS:
                 expected = (root / DOCUMENTS[normalized]).read_bytes()
                 reader = gzip.GzipFile(fileobj=stream) if name.endswith(".gz") else stream
@@ -159,7 +171,7 @@ def payload(contents, root, binary):
                     raise ValueError("Packaged changelog differs from generated metadata")
             else:
                 raise ValueError(f"Unexpected package asset: {name}")
-    required = set(DOCUMENTS) | {"usr/bin/dn", DOC + "copyright", DOC + "changelog.Debian", "usr/share/man/man1/dn.1"}
+    required = set(DOCUMENTS) | set(DESKTOP_ASSETS) | {"usr/bin/dn", DOC + "copyright", DOC + "changelog.Debian", "usr/share/man/man1/dn.1"}
     if not required <= canonical:
         raise ValueError("Missing package assets: " + ", ".join(sorted(required - canonical)))
 

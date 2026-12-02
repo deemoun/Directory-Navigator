@@ -31,7 +31,7 @@ impl App {
         let tools_changed = crate::file_tools::poll(self);
         let editor_changed = self.poll_editors();
         let recovery_changed = crate::editor::recovery::poll(self, std::time::Instant::now());
-        let mut changed = crate::config_import::poll(self);
+        let mut changed = crate::config_import::poll(self) | crate::update_check::poll(self);
         changed |= crate::plugins::host::poll(self, std::time::Instant::now());
         changed |= history_changed
             | workers_changed

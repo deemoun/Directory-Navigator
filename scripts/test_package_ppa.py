@@ -86,6 +86,19 @@ class PpaTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing source"):
                 ppa.source_files(self.root)
 
+    def test_desktop_build_inputs_are_selected_from_tracked_inventory(self):
+        additional = ["packaging/icons/dn.res", "packaging/icons/dn.icns",
+                      "packaging/icons/hicolor/32x32/apps/directory-navigator.png",
+                      "packaging/linux/directory-navigator.desktop", "packaging/macos/launcher.rs"]
+        for name in additional:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        inventory = b"\0".join(name.encode() for name in self.names + additional)
+        with patch.object(ppa.subprocess, "check_output", return_value=inventory):
+            selected = ppa.source_files(self.root)
+        self.assertTrue(set(additional + ["build.rs"]) <= set(selected))
+
     def test_symlink_source_is_rejected(self):
         source = self.root / "src/main.rs"
         source.unlink()

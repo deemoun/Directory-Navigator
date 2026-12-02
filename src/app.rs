@@ -13,6 +13,7 @@ mod modals;
 mod polling;
 
 pub struct App {
+    pub(crate) update_check: crate::update_check::State,
     pub(crate) image_cell_ratio: f64,
     pub(crate) workers: crate::workers::Supervisor,
     pub(crate) dos: crate::dos::State,
@@ -81,6 +82,7 @@ impl App {
     pub fn new(path: PathBuf) -> io::Result<Self> {
         let config = Config::default();
         let mut app = Self {
+            update_check: Default::default(),
             image_cell_ratio: 1.0,
             workers: Default::default(),
             dos: Default::default(),

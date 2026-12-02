@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Version and package release sources; all commands are local except check-unused."""
 import argparse
+import tempfile
 import hashlib
 import os
 from pathlib import Path
@@ -96,12 +97,23 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def desktop_files(root, binary, version, target, scratch):
+    if target.endswith("windows-msvc"):
+        return [(root / "packaging/icons/dn.ico", "dn.ico")]
+    if target.endswith("apple-darwin"):
+        import package_macos
+        app = package_macos.build(root, binary, version, scratch / "DN.app", target)
+        return [(p, p.relative_to(scratch).as_posix()) for p in sorted(app.rglob("*"), key=lambda p: p.relative_to(scratch).as_posix()) if p.is_file()]
+    import package_deb
+    return [(root / source, name.removeprefix("usr/share/")) for name, source in package_deb.DESKTOP_ASSETS.items()]
+
+
 def package(root, version, target, output):
     name = archive_name(version, target)
     binary_name = "dn.exe" if target.endswith("windows-msvc") else "dn"
     binary = root / "target" / target / "release" / binary_name
     files = [(binary, binary_name), (root / "LICENSE", "LICENSE"), (root / "README.md", "README.md"), (root / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
-             (root / "docs/USER_GUIDE.md", "docs/USER_GUIDE.md")]
+             (root / "docs/USER_GUIDE.md", "docs/USER_GUIDE.md"), (root / "docs/DESKTOP_PACKAGING.md", "docs/DESKTOP_PACKAGING.md")]
     if any(p.is_symlink() or not p.is_file() for p, _ in files):
         raise ValueError("Missing or non-regular release input")
     if not os.access(binary, os.X_OK):
@@ -114,18 +126,24 @@ def package(root, version, target, output):
     checksum = output / (name + ".sha256")
     if archive.exists() or archive.is_symlink() or checksum.exists() or checksum.is_symlink():
         raise ValueError("Release output already exists")
-    if binary_name == "dn.exe":
-        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
-            for path, member in files:
-                bundle.write(path, arcname=member)
-    else:
-        with tarfile.open(archive, "x:gz") as bundle:
-            for path, member in files:
-                info = bundle.gettarinfo(str(path), arcname=member)
-                info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                with path.open("rb") as stream:
-                    bundle.addfile(info, stream)
+    with tempfile.TemporaryDirectory(prefix="dn-release-bundle-") as scratch:
+        files.extend(desktop_files(root, binary, version, target, Path(scratch)))
+        if any(p.is_symlink() or not p.is_file() for p, _ in files):
+            raise ValueError("Missing or non-regular desktop packaging input")
+        if binary_name == "dn.exe":
+            with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
+                for path, member in files:
+                    bundle.write(path, arcname=member)
+        else:
+            with tarfile.open(archive, "x:gz") as bundle:
+                for path, member in files:
+                    info = bundle.gettarinfo(str(path), arcname=member)
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    # Distribution permissions must not inherit Windows host modes.
+                    info.mode = 0o755 if member in ("dn", "DN.app/Contents/MacOS/dn", "DN.app/Contents/MacOS/dn-launcher") else 0o644
+                    with path.open("rb") as stream:
+                        bundle.addfile(info, stream)
     with checksum.open("x") as stream:
         stream.write(f"{digest(archive)}  {name}\n")
 

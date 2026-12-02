@@ -22,6 +22,59 @@ See the [English README](README.md), [Russian README](README.ru.md) and
 [user guide](docs/USER_GUIDE.md) for supported workflows, installation, controls,
 safeguards and limits.
 
+### Desktop packaging additions after publication
+
+The working tree adds the approved retro DN icon to Windows MSVC executables,
+Windows ZIPs, Linux desktop entries/theme icons and Debian/PPA packages. macOS
+archives add a self-contained `DN.app` Dock launcher that opens a fresh Terminal
+window; regular terminal launches remain available. These are post-publication
+packaging changes, not contents of the published 1.1.18 crate. Version and
+configuration format are unchanged. See [desktop packaging](docs/DESKTOP_PACKAGING.md).
+
+Initial icon implementation validation: the full native suite passed 1,526 tests
+with 15 existing ignores; 52 Python helper tests and 15 standalone workflow-policy
+tests also passed. macOS ARM64 produced an ad-hoc signed bundle and an extracted release
+archive with successful signature/version checks; native launcher/path-quoting
+fixtures passed. Strict native and Intel macOS all-target Clippy,
+no-default-features and 11 rebuilt-release PTY tests passed. A standalone Windows
+MSVC PE fixture linked the icon resources successfully. Complete Linux/Windows
+cross-checks remain blocked by the missing GNU cross-compiler/Windows SDK;
+no Linux/Windows desktop installation, Dock-click or taskbar runtime check is
+claimed. No workflow was run.
+
+Follow-up local CI-compatibility review passed 57 helper tests and 16 workflow-policy
+tests, including LF/CRLF/mixed-line-ending mutations, complete mocked ARM64/Intel
+Mac app archives and explicit isolation from Mac tools on Linux/Windows. Archive
+ordering now uses portable member names and executable/document permissions are
+explicit, with regressions simulating Windows host behavior. Lightweight helper
+tests run on all unified-release build runners and in the separate Windows build.
+Native/Intel strict Clippy and no-default-features checks passed; a freshly
+extracted ARM64 Mac archive passed signature/version checks. All six icon images
+were verified in a real Windows MSVC PE link fixture; the build-script link flags
+were checked for all five release targets. This is local evidence; full Linux and
+Windows compilation/runtime coverage and actual GitHub matrix results remain
+unavailable. The full native suite above was not rerun for this test-focused review.
+
+
+### Preparing 1.1.19 — About update notice
+
+The working tree adds a session-cached, five-second background check of the
+latest published stable GitHub release when About opens. A newer version adds
+a red EN/RU notice, clickable or reachable with U, linking to the fixed latest
+release page. Current/offline/invalid/draft/prerelease responses remain silent;
+there is no startup check or automatic installation. The bounded response contains
+no user paths or credentials. HTTPS uses ureq with Rustls/Ring. Version remains
+1.1.19; this preparation is not publication.
+
+Local validation: 1,530 native tests passed with 15 existing ignores in an
+isolated run; 57 helper tests, native/Intel strict Clippy, no-default-features,
+formatting and diff checks passed. The rebuilt release reported 1.1.19 and its
+EN/RU About resize/terminal-restoration scenario passed. Overlapping full test
+runs exposed the existing Quick directories double-click test's 400 ms timing
+sensitivity; the unchanged scenario passed in the isolated full run. Linux and
+Windows cross-checks remain blocked by the missing GNU cross-compiler/Windows
+SDK. No platform CI or publication was performed.
+
 ### 1.1.18 local release validation and coverage
 
 Release-candidate validation on macOS ARM64 passed **746 core release-gate tests**

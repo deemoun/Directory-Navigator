@@ -2311,3 +2311,5 @@ Terminal backend	Terminal backend
 External tools	External tools
 Not probed; use Plugin diagnostics for tool checks	Not probed; use Plugin diagnostics for tool checks
 Report copied internally; system clipboard attempted when available.	Report copied internally; system clipboard attempted when available.
+
+Update available	Update available

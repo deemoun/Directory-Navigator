@@ -7,6 +7,12 @@ Directory Navigator is licensed under the [MIT license](../LICENSE).
 Install the latest published release from
 [crates.io](https://crates.io/crates/directory-navigator) on macOS, Windows or Linux.
 
+Desktop packages use the retro DN icon. The optional macOS `DN.app` can be
+pinned to the Dock and opens a new Terminal window. Linux Debian/PPA packages
+provide a terminal desktop entry; Windows MSVC executables embed the icon.
+Cargo does not install shortcuts. See [desktop packaging](DESKTOP_PACKAGING.md)
+for setup and platform differences.
+
 **Linux audio is included by default. Install these build dependencies first:**
 
 | Distribution | Required packages |
@@ -2534,3 +2540,7 @@ Move destinations do not prove all source removals completed. Review both
 locations before starting another transfer. Completed items remain after failure
 or cancellation, and failed work is not retried automatically. Durability
 warnings after publication keep their existing separate handling.
+
+## Update notice in About
+
+Opening About starts one bounded background HTTPS check per session against the project’s latest published stable GitHub release. A newer version adds a red notice (click it or press U to open the fixed GitHub latest-release page); current, unavailable, draft and prerelease results add nothing. No startup check, automatic download, installation, credentials, filenames or paths are sent. Closing About does not open another dialog or change focus when the check finishes. Publishing only to crates.io does not update GitHub release metadata.

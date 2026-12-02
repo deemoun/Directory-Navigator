@@ -21,7 +21,7 @@ class DebianFixture:
         self.identity = "DN Maintainer <maintainer@example.org>"
         (self.root / "Cargo.toml").write_text('[package]\nname="directory-navigator"\nversion="1.1.10"\n[[bin]]\nname="dn"\n[package.metadata.deb]\ndepends="$auto"\n')
         (self.root / "Cargo.lock").write_text('version=4\n[[package]]\nname="directory-navigator"\nversion="1.1.10"\n')
-        for source in deb.DOCUMENTS.values():
+        for source in list(deb.DOCUMENTS.values()) + list(deb.DESKTOP_ASSETS.values()):
             path = self.root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(("fixture " + source + " Ёжик\n").encode())
@@ -40,6 +40,7 @@ class DebianFixture:
                 entries.append(("./" + dest, content, 0o644))
             else:
                 entries.append(("./" + dest + ".gz", gzip.compress(content, mtime=0), 0o644))
+        entries.extend(("./" + dest, (self.root / source).read_bytes(), 0o644) for dest, source in deb.DESKTOP_ASSETS.items())
         entries.extend([
             ("./" + deb.DOC + "changelog.Debian.gz", gzip.compress(b"fixture changelog", mtime=0), 0o644),
         ])
@@ -111,6 +112,26 @@ class DebianTests(DebianFixture, unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.payload(case, self.root / f"bad-{i}")
 
+    def test_desktop_assets_are_required_exact_and_not_compressed(self):
+        for index, destination in enumerate(deb.DESKTOP_ASSETS):
+            name = "./" + destination
+            for kind in ("missing", "changed", "compressed", "executable"):
+                entries = []
+                for path, content, mode in self.entries():
+                    if path == name:
+                        if kind == "missing":
+                            continue
+                        if kind == "changed":
+                            content = b"changed"
+                        if kind == "compressed":
+                            path += ".gz"
+                            content = gzip.compress(content)
+                        if kind == "executable":
+                            mode = 0o755
+                    entries.append((path, content, mode))
+                with self.assertRaises(ValueError):
+                    self.payload(entries, self.root / f"desktop-{index}-{kind}")
+
     def test_paths_links_special_files_privilege_bits_and_ownership_are_rejected(self):
         for name in ["/usr/bin/dn","../outside","usr/../../outside"]:
             info = tarfile.TarInfo(name)
@@ -169,7 +190,7 @@ class DebianTests(DebianFixture, unittest.TestCase):
         self.assertEqual(metadata["name"],deb.NAME)
         assets={destination:source for source,destination,_ in metadata["assets"]}
         self.assertEqual(assets["usr/bin/dn"],"target/release/dn")
-        for target,source in deb.DOCUMENTS.items():
+        for target,source in (deb.DOCUMENTS | deb.DESKTOP_ASSETS).items():
             if target == deb.DOC + "copyright":
                 self.assertEqual(metadata["license-file"], [source,"0"])
             else:

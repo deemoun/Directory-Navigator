@@ -1,7 +1,8 @@
 import contextlib
 import io
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import plistlib
 import subprocess
 import tarfile
 import tempfile
@@ -10,6 +11,16 @@ from unittest.mock import patch
 import urllib.error
 import zipfile
 import release
+
+
+MAC_APP_CONTENTS = {
+    "Contents/Info.plist": plistlib.dumps({"CFBundleExecutable": "dn-launcher", "CFBundleIconFile": "dn.icns"}),
+    "Contents/MacOS/dn": b"fake binary",
+    "Contents/MacOS/dn-launcher": b"fake native launcher",
+    "Contents/Resources/dn.icns": b"fake ICNS",
+    "Contents/Resources/launch.applescript": b"fake AppleScript",
+    "Contents/_CodeSignature/CodeResources": b"fake signature manifest",
+}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -76,15 +87,27 @@ class ReleaseTests(unittest.TestCase):
     def package_fixture(self, version="1.2.3"):
         for target in release.TARGETS:
             binary = self.root / "target" / target / "release" / ("dn.exe" if target.endswith("windows-msvc") else "dn")
-            binary.parent.mkdir(parents=True)
+            binary.parent.mkdir(parents=True, exist_ok=True)
             binary.write_bytes(b"fake binary")
             binary.chmod(0o755)
-        for name in ["LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md"]:
+        import package_deb
+        for name in ["LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md", "docs/DESKTOP_PACKAGING.md", "packaging/icons/dn.ico", *package_deb.DESKTOP_ASSETS.values()]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture: " + name)
         result = subprocess.CompletedProcess([], 0, f"Directory Navigator {version}\n", "")
-        return patch("release.subprocess.run", return_value=result)
+        def fake_app(root, binary, version, output, target):
+            for name, content in MAC_APP_CONTENTS.items():
+                path = output / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+                if name.startswith("Contents/MacOS/"):
+                    path.chmod(0o755)
+            return output
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch("release.subprocess.run", return_value=result))
+        self.mac_builder = stack.enter_context(patch("package_macos.build", side_effect=fake_app))
+        return stack
 
     def test_packages_and_checksums_preserve_executable_and_include_only_distribution_files(self):
         output = self.root / "dist"
@@ -94,16 +117,105 @@ class ReleaseTests(unittest.TestCase):
                 archive_path = output / release.archive_name("1.2.3", target)
                 if target.endswith("windows-msvc"):
                     with zipfile.ZipFile(archive_path) as archive:
-                        self.assertEqual(archive.namelist(), ["dn.exe", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md"])
+                        self.assertEqual(archive.namelist(), ["dn.exe", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md", "docs/DESKTOP_PACKAGING.md", "dn.ico"])
                         self.assertEqual(archive.read("dn.exe"), b"fake binary")
                         self.assertTrue(all(not member.is_dir() for member in archive.infolist()))
                 else:
                     with tarfile.open(archive_path) as archive:
-                        self.assertEqual(archive.getnames(), ["dn", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md"])
+                        import package_deb
+                        extra = (["DN.app/" + name for name in sorted(MAC_APP_CONTENTS)] if target.endswith("apple-darwin") else
+                                 [name.removeprefix("usr/share/") for name in package_deb.DESKTOP_ASSETS])
+                        self.assertEqual(archive.getnames(), ["dn", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/USER_GUIDE.md", "docs/DESKTOP_PACKAGING.md"] + extra)
                         self.assertTrue(archive.getmember("dn").mode & 0o111)
                         self.assertTrue(all(member.isfile() for member in archive.getmembers()))
+                        if target.endswith("apple-darwin"):
+                            for name, content in MAC_APP_CONTENTS.items():
+                                member = "DN.app/" + name
+                                with archive.extractfile(member) as stream:
+                                    self.assertEqual(stream.read(), content)
+                                if name.startswith("Contents/MacOS/"):
+                                    self.assertTrue(archive.getmember(member).mode & 0o111)
+            self.assertEqual([call.args[-1] for call in self.mac_builder.call_args_list],
+                             [target for target in release.TARGETS if target.endswith("apple-darwin")])
         release.verify_assets(output, "1.2.3")
         self.assertEqual(len((output / "SHA256SUMS.txt").read_text().splitlines()), 5)
+
+    def test_macos_archive_order_is_independent_of_windows_path_sorting(self):
+        scratch = PureWindowsPath("C:/private-release")
+
+        class Entry:
+            def __init__(self, name):
+                self.path = scratch / "DN.app" / name
+
+            def __lt__(self, other):
+                return self.path < other.path
+
+            def relative_to(self, parent):
+                return self.path.relative_to(parent)
+
+            def is_file(self):
+                return True
+
+        with patch("package_macos.build") as builder:
+            builder.return_value.rglob.return_value = [Entry(name) for name in MAC_APP_CONTENTS]
+            files = release.desktop_files(self.root, self.root / "dn", "1.2.3",
+                                          "x86_64-apple-darwin", scratch)
+        self.assertEqual([member for _, member in files],
+                         ["DN.app/" + name for name in sorted(MAC_APP_CONTENTS)])
+
+    def test_unix_archives_preserve_executable_modes_on_windows_hosts(self):
+        original = tarfile.TarFile.gettarinfo
+
+        def windows_modes(archive, *args, **kwargs):
+            info = original(archive, *args, **kwargs)
+            info.mode = 0o666
+            return info
+
+        with self.package_fixture(), patch.object(tarfile.TarFile, "gettarinfo", windows_modes):
+            for target in ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]:
+                output = self.root / target
+                release.package(self.root, "1.2.3", target, output)
+                with tarfile.open(output / release.archive_name("1.2.3", target)) as archive:
+                    for member in archive.getmembers():
+                        executable = member.name in ["dn", "DN.app/Contents/MacOS/dn",
+                                                     "DN.app/Contents/MacOS/dn-launcher"]
+                        self.assertEqual(member.mode, 0o755 if executable else 0o644)
+
+    def test_non_macos_packages_do_not_invoke_macos_build_tools(self):
+        with self.package_fixture():
+            for target in release.TARGETS:
+                if not target.endswith("apple-darwin"):
+                    release.package(self.root, "1.2.3", target, self.root / "dist")
+            self.mac_builder.assert_not_called()
+
+    def test_missing_platform_icon_fails_before_archive_or_checksum(self):
+        import package_deb
+        for target, source in [("x86_64-pc-windows-msvc", "packaging/icons/dn.ico"),
+                               ("x86_64-unknown-linux-gnu", next(iter(package_deb.DESKTOP_ASSETS.values()))),
+                               ("aarch64-unknown-linux-gnu", list(package_deb.DESKTOP_ASSETS.values())[1])]:
+            with self.subTest(target=target), self.package_fixture():
+                icon = self.root / source
+                content = icon.read_bytes()
+                icon.unlink()
+                output = self.root / target
+                try:
+                    with self.assertRaisesRegex(ValueError, "desktop packaging input"):
+                        release.package(self.root, "1.2.3", target, output)
+                    self.assertEqual(list(output.iterdir()), [])
+                finally:
+                    icon.write_bytes(content)
+
+    def test_failed_macos_bundle_publishes_no_archive_and_preserves_binary(self):
+        with self.package_fixture():
+            self.mac_builder.side_effect = OSError("Apple SDK unavailable")
+            target = "aarch64-apple-darwin"
+            output = self.root / "dist"
+            binary = self.root / "target" / target / "release/dn"
+            original = binary.read_bytes()
+            with self.assertRaisesRegex(OSError, "Apple SDK unavailable"):
+                release.package(self.root, "1.2.3", target, output)
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual(binary.read_bytes(), original)
 
     def test_platform_bundles_are_independent_and_require_exact_assets(self):
         with self.package_fixture():

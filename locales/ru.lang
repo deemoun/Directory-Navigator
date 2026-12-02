@@ -2313,3 +2313,5 @@ Terminal backend	Терминальный бэкенд
 External tools	Внешние программы
 Not probed; use Plugin diagnostics for tool checks	Не проверялись; используйте диагностику плагинов для проверки программ
 Report copied internally; system clipboard attempted when available.	Отчёт во внутреннем буфере; системный используется при доступности.
+
+Update available	Доступно обновление

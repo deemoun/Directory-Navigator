@@ -96,6 +96,11 @@ fn assert_release_policy(text: &str) {
         .windows(2)
         .map(|bounds| &jobs[bounds[0]..bounds[1]])
         .collect::<Vec<_>>();
+    let platform_build = jobs
+        .iter()
+        .find(|job| job.contains("cargo build --release --locked --target"))
+        .expect("Platform build job");
+    assert!(platform_build.contains("run: python -m unittest discover -s scripts -p 'test_*.py'"));
     let publishers = jobs
         .iter()
         .filter(|job| job.contains("gh release create"))
@@ -385,6 +390,20 @@ fn release_policy_is_independent_of_publishing_job_name() -> io::Result<()> {
 }
 
 #[test]
+fn release_policy_requires_platform_helper_tests_with_any_line_endings() -> io::Result<()> {
+    let text = release_workflow()?;
+    let mutation = text.replace(
+        "      - name: Test release helpers on this platform\n        run: python -m unittest discover -s scripts -p 'test_*.py'\n",
+        "",
+    );
+    assert_ne!(mutation, text);
+    for variant in line_ending_variants(&mutation) {
+        assert!(std::panic::catch_unwind(|| assert_release_policy(&variant)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn release_policy_rejects_unsafe_publishing_changes() -> io::Result<()> {
     let text = release_workflow()?;
     for unsafe_text in [
@@ -462,7 +481,11 @@ fn windows_builds_are_independent_and_package_the_executable() -> io::Result<()>
         "Get-FileHash",
         "SHA256SUMS.txt",
         "LICENSE, README.md",
+        "Test release helpers",
+        "python -m unittest discover -s scripts -p 'test_*.py'",
         "docs/USER_GUIDE.md",
+        "docs/DESKTOP_PACKAGING.md",
+        "Copy-Item packaging/icons/dn.ico dist/package/",
         "windows-downloads",
         "actions/upload-artifact@",
         "retention-days: 30",

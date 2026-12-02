@@ -272,7 +272,15 @@ pub(crate) fn message_spec<'a>(
             let link = line == crate::dialog::REPOSITORY_URL;
             let logo =
                 (1..=crate::dialog::ABOUT_LOGO.len()).contains(&(row + app.message_offset()));
-            let style = if logo {
+            let update = app
+                .update_check
+                .notice(app.config.language)
+                .is_some_and(|notice| line == &notice);
+            let style = if update {
+                profile
+                    .for_group(crate::palette::theme::Group::Dialogs, theme::TEXT)
+                    .fg(crate::presentation::style::Color::Red)
+            } else if logo {
                 profile.for_group(crate::palette::theme::Group::Dialogs, theme::HEADING)
             } else if link {
                 profile
@@ -287,11 +295,15 @@ pub(crate) fn message_spec<'a>(
                     .style(style),
                 bounds,
             );
-            if link {
+            if link || update {
                 let width = Span::raw(line).width() as u16;
                 s.hit(
                     Rect::new(bounds.x + (bounds.width - width) / 2, bounds.y, width, 1),
-                    Target::AboutRepository,
+                    if update {
+                        Target::AboutRelease
+                    } else {
+                        Target::AboutRepository
+                    },
                 );
             }
         }

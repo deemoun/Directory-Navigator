@@ -130,3 +130,5 @@ pub mod video;
 pub(crate) mod bluetooth;
 
 pub(crate) mod workers;
+
+pub(crate) mod update_check;

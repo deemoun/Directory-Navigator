@@ -187,6 +187,18 @@ Rust and build tools are not needed for a supplied binary. Downloaded macOS buil
 are unsigned and unnotarized, so macOS may block them. Cargo installation above
 builds locally and is the recommended route.
 
+Opening About checks GitHub for the latest published stable release in the background, once per DN session. A red notice appears only if it is newer; offline failures stay silent. This contacts GitHub, sends no filenames or paths, and never downloads an update.
+
+### Desktop icons and Dock launcher
+
+macOS release archives include an optional **DN.app**: move it to Applications
+and pin it to the Dock. It opens DN in a new Terminal window. Linux Debian/PPA
+packages include a terminal desktop entry and theme icons; Windows MSVC builds
+embed the retro DN icon, with `dn.ico` also supplied in ZIP downloads. Cargo
+installation does not create desktop shortcuts. See the
+[desktop packaging guide](docs/DESKTOP_PACKAGING.md) for local builds, manual
+installation and macOS automation/signing details.
+
 ### Alternative: build this checkout
 
 With the same platform prerequisites installed:

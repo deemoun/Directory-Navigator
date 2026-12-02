@@ -1,6 +1,6 @@
 [package]
 name = "directory-navigator"
-version = "1.1.18"
+version = "1.1.19"
 edition = "2021"
 description = "Native terminal file manager inspired by DOS Navigator"
 authors = ["Dmitry Yarygin"]
@@ -63,6 +63,7 @@ blake3 = "1.8.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await"] }
 unicode-normalization = "0.1.26"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -103,9 +104,20 @@ section = "utils"
 priority = "optional"
 extended-description = "A terminal file manager with two file panes, movable windows, text editing and viewing, archives, music playback, and remote connections."
 assets = [
+    ["packaging/linux/directory-navigator.desktop", "usr/share/applications/directory-navigator.desktop", "644"],
+    ["packaging/icons/hicolor/16x16/apps/directory-navigator.png", "usr/share/icons/hicolor/16x16/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/32x32/apps/directory-navigator.png", "usr/share/icons/hicolor/32x32/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/48x48/apps/directory-navigator.png", "usr/share/icons/hicolor/48x48/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/64x64/apps/directory-navigator.png", "usr/share/icons/hicolor/64x64/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/128x128/apps/directory-navigator.png", "usr/share/icons/hicolor/128x128/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/256x256/apps/directory-navigator.png", "usr/share/icons/hicolor/256x256/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/512x512/apps/directory-navigator.png", "usr/share/icons/hicolor/512x512/apps/directory-navigator.png", "644"],
+    ["packaging/icons/hicolor/1024x1024/apps/directory-navigator.png", "usr/share/icons/hicolor/1024x1024/apps/directory-navigator.png", "644"],
+
     ["target/release/dn", "usr/bin/dn", "755"],
     ["README.md", "usr/share/doc/directory-navigator/README.md", "644"],
     ["README.ru.md", "usr/share/doc/directory-navigator/README.ru.md", "644"],
+    ["docs/DESKTOP_PACKAGING.md", "usr/share/doc/directory-navigator/DESKTOP_PACKAGING.md", "644"],
     ["docs/USER_GUIDE.md", "usr/share/doc/directory-navigator/USER_GUIDE.md", "644"],
     ["LICENSE", "usr/share/doc/directory-navigator/LICENSE", "644"],
     ["THIRD_PARTY_NOTICES.md", "usr/share/doc/directory-navigator/THIRD_PARTY_NOTICES.md", "644"],

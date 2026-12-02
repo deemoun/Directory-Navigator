@@ -1,1 +1,3 @@
 target/release/dn usr/bin
+packaging/linux/directory-navigator.desktop usr/share/applications
+packaging/icons/hicolor usr/share/icons
