@@ -591,23 +591,75 @@ fn permanent_delete_readonly_file_depends_on_parent_permissions() -> io::Result<
 
 #[cfg(windows)]
 #[test]
-fn permanent_delete_windows_readonly_file_is_retained_without_changing_attributes() -> io::Result<()>
-{
+fn permanent_delete_windows_readonly_file_matches_native_removal() -> io::Result<()> {
     let temp = Temp::new()?;
     let path = temp.0.join("readonly.txt");
+    let reference = temp.0.join("native-readonly.txt");
     fs::write(&path, b"keep")?;
+    fs::write(&reference, b"keep")?;
     let original = fs::metadata(&path)?.permissions();
     let mut readonly = original.clone();
     readonly.set_readonly(true);
-    fs::set_permissions(&path, readonly)?;
+    fs::set_permissions(&path, readonly.clone())?;
+    fs::set_permissions(&reference, readonly)?;
+    // std supports deleting read-only files on modern Windows. Compare the
+    // actual filesystem's behavior instead of assuming this attribute denies DELETE.
+    let native = fs::remove_file(&reference);
     let result = run(&temp.plan(Kind::Delete, &["readonly.txt"], ""));
+    let remaining = fs::symlink_metadata(&path);
     let retained = fs::read(&path);
-    let unchanged = fs::metadata(&path)?.permissions().readonly();
-    fs::set_permissions(&path, original)?;
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    // Restore owned fixture attributes before assertions, including on older
+    // filesystems where native read-only removal is unsupported.
+    if remaining.is_ok() {
+        fs::set_permissions(&path, original.clone())?;
+    }
+    if fs::symlink_metadata(&reference).is_ok() {
+        fs::set_permissions(&reference, original)?;
+    }
+    match (native, result) {
+        (Ok(()), Ok(progress)) => {
+            assert_eq!(progress.files, 1);
+            assert_eq!(remaining.unwrap_err().kind(), io::ErrorKind::NotFound);
+        }
+        (Err(expected), Err(actual)) => {
+            assert_eq!(actual.kind(), expected.kind());
+            assert_eq!(retained?, b"keep");
+            assert!(remaining?.permissions().readonly());
+        }
+        (native, result) => {
+            panic!("DN must match native removal: native={native:?}, DN={result:?}")
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn permanent_delete_windows_denied_delete_sharing_retains_file_and_attributes() -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = Temp::new()?;
+    let path = temp.0.join("held.txt");
+    fs::write(&path, b"keep")?;
+    let original = fs::metadata(&path)?.permissions();
+    // Share read/write, explicitly deny delete sharing. This is a real deletion
+    // restriction even when std can remove read-only files.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1 | 0x2)
+        .open(&path)?;
+    let native_error = fs::remove_file(&path).unwrap_err();
+    assert_eq!(native_error.raw_os_error(), Some(32)); // ERROR_SHARING_VIOLATION
+    let result = run(&temp.plan(Kind::Delete, &["held.txt"], ""));
+    let retained = fs::read(&path);
+    let remaining = fs::metadata(&path);
+    drop(held);
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), native_error.kind());
+    assert!(error.to_string().contains("Remove file or link"));
     assert_eq!(retained?, b"keep");
-    assert!(unchanged);
-    run(&temp.plan(Kind::Delete, &["readonly.txt"], ""))?;
+    assert_eq!(remaining?.permissions(), original);
+    run(&temp.plan(Kind::Delete, &["held.txt"], ""))?;
+    assert!(fs::symlink_metadata(path).is_err());
     Ok(())
 }
 
