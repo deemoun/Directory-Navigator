@@ -1,6 +1,98 @@
 # Directory Navigator
 
-## Current status — published stable 1.1.18
+## Current status — published stable 1.1.20
+
+Directory Navigator **1.1.20 is published** on
+[crates.io](https://crates.io/crates/directory-navigator/1.1.20), from source commit
+[`a1b7b5e`](https://github.com/deemoun/Directory-Navigator/commit/a1b7b5e4020860de7264421d7ad59d4640c4e1fd).
+Locked publication used Rust 1.100 (`cargo +1.100.0 publish --locked`). Cargo
+confirmed registry availability; an independent public crates.io API lookup
+confirmed 1.1.20 is available and not yanked, with the same SHA-256 as the local
+crate archive:
+`f758bc11bb3012ed7757fa229879c2c5cef0f1ebadf5f3657b28fbdf8abe85d4`.
+
+See the [English README](README.md), [Russian README](README.ru.md) and
+[user guide](docs/USER_GUIDE.md) for supported workflows and platform setup.
+Version 1.1.9 was the first stable release. This release changes no configuration
+version. Acoustic transfers and Note Trainer remain optional-build experiments,
+disabled by default; normal builds include music audio support.
+
+### Included in 1.1.20
+
+- Permanent-deletion failures identify the affected item and removal/check step.
+  Ordinary Delete dialogs and Transfer Center share EN/RU explanations for access
+  restrictions, read-only filesystems and directories that acquire new children.
+  Progress records completed removals promptly; messages distinguish remaining
+  work from items already permanently deleted. DN does not change permissions or
+  elevate access automatically. A post-deletion parent-sync failure explicitly
+  says the deletion completed rather than claiming the source was retained.
+- Windows directory reparse points remain traversal leaves and are removed as
+  entries. Read-only attributes are not assumed to deny deletion: modern Rust's
+  Windows removal supports read-only files. The regression compares DN with
+  native removal on the same filesystem, and a separate held-handle test verifies
+  genuine delete-sharing refusal, retained contents/attributes and success after
+  the handle closes. The specific cause of the originally reported Linux denial
+  was not established without its original error.
+- Turbo Vision is pinned to **4.2.0**, with framework default features disabled.
+  DN retains its EN/RU catalogs, cell/grapheme transport and terminal ownership;
+  no Fluent migration or registry-source patch is applied. An audited 4.1.0/4.2.0
+  comparison found a previously blank Russian editor encoding caption now visible
+  at 80 columns. Only 12 affected hashes out of 320 shared frames were updated,
+  with explicit caption regression coverage.
+- Settings-save errors provide cause-specific recovery steps for external changes,
+  locks, permissions, read-only storage and insufficient space. Current preferences
+  remain in memory, and Close/Esc returns control. Reloading settings is not
+  suggested as a repair for write permissions or storage errors.
+- The retro icon, macOS `DN.app` Dock launcher, Linux desktop/package assets,
+  Windows icon resources, About update notice and everyday diagnostics/review
+  polish described below are included by 1.1.20; their implementation-stage notes
+  are historical, not outstanding source-only work.
+
+### Verified release CI, separately from local checks
+
+[Unified release run 65](https://github.com/deemoun/Directory-Navigator/actions/runs/47496931394)
+completed successfully on the exact published commit. All five platform build
+jobs passed: macOS ARM64/Intel, Linux ARM64/x86-64 and Windows x86-64. Windows,
+Linux and macOS ARM64 passed the configured core tests, strict all-target Clippy,
+no-audio tests, release build and package verification. Intel macOS deliberately
+uses the lighter build/CLI smoke/package gate; its skipped full tests and Clippy
+must not be described as passing a full suite. The release asset job also passed.
+This was an inspected existing run; no workflow was triggered during publication
+or this documentation refresh. CI is not evidence of physical-device, desktop
+launcher or exhaustive interactive runtime testing.
+
+### Local validation and publication evidence
+
+- The deletion implementation's full native macOS ARM64 run passed **1,539 tests,
+  15 existing ignores**, before the version bump and final Windows-only test
+  correction. This is implementation-stage evidence, not a fresh full-suite run
+  against the final published source. The corrected operations suite passed
+  **21 native tests**; its Windows-only cases subsequently passed the release CI
+  test step. Version/About/update-check and workflow-policy checks also passed.
+- Strict native and Intel macOS all-target Clippy, no-default-features, formatting
+  and diff checks passed during this work. The rebuilt 1.1.20 executable reported
+  `Directory Navigator 1.1.20`; its private permanent-deletion permission-error
+  terminal scenario passed, retaining blocked files and restoring the terminal.
+  Local full Linux/Windows cross-checks were blocked by missing GNU cross-compiler
+  and Windows assembler/SDK tools. The successful CI results above are separate
+  evidence, not a reinterpretation of those blocked local checks. Manual Linux deletion
+  checks on user systems, Windows desktop interaction and physical external-drive
+  runtime checks remain unavailable locally.
+- Publication preparation passed **57 Python helper tests** and verified the clean
+  manifest/lockfile version, package inventory and required sources/docs/notices.
+  The **538-file** crate (14.2 MiB uncompressed, about 6.5 MiB compressed) passed
+  `cargo +1.100.0 publish --dry-run --locked` and packaged-source verification.
+  Cargo reported a non-blocking warning about the already-locked, yanked transitive
+  `pin-project-lite 0.2.17`; the lockfile was preserved and verification succeeded.
+  Publication was then verified independently through the public registry API.
+
+## Historical implementation and release evidence
+
+The sections below preserve earlier versions, test counts, blocked local checks
+and statements that no publication/CI had occurred **at that stage**. They do not
+supersede the published 1.1.20 status or the exact-commit CI evidence above.
+
+### Historical publication — stable 1.1.18
 
 Directory Navigator **1.1.18 is published** on
 [crates.io](https://crates.io/crates/directory-navigator/1.1.18). Locked publication
@@ -22,7 +114,7 @@ See the [English README](README.md), [Russian README](README.ru.md) and
 [user guide](docs/USER_GUIDE.md) for supported workflows, installation, controls,
 safeguards and limits.
 
-### Desktop packaging additions after publication
+### Historical desktop packaging implementation — included by 1.1.20
 
 The working tree adds the approved retro DN icon to Windows MSVC executables,
 Windows ZIPs, Linux desktop entries/theme icons and Debian/PPA packages. macOS
@@ -56,7 +148,7 @@ Windows compilation/runtime coverage and actual GitHub matrix results remain
 unavailable. The full native suite above was not rerun for this test-focused review.
 
 
-### Preparing 1.1.19 — About update notice
+### Historical 1.1.19 preparation — About update notice
 
 The working tree adds a session-cached, five-second background check of the
 latest published stable GitHub release when About opens. A newer version adds
@@ -75,7 +167,7 @@ sensitivity; the unchanged scenario passed in the isolated full run. Linux and
 Windows cross-checks remain blocked by the missing GNU cross-compiler/Windows
 SDK. No platform CI or publication was performed.
 
-### Source update — Turbo Vision 4.2.0
+### Historical upgrade validation — Turbo Vision 4.2.0 (included in 1.1.20)
 
 The framework is pinned to 4.2.0, retaining disabled default features and DN's
 own EN/RU catalogs, cell/grapheme adapters and terminal ownership. DN remains
@@ -99,7 +191,7 @@ features, passed direct locked checks for Windows MSVC and Linux x86-64/ARM64.
 These are library checks, not full DN builds or runtime evidence. Full DN
 cross-checks still stop in Ring at missing Windows SDK headers/GNU cross-compilers.
 Actual Linux/Windows runtime checks and platform CI were unavailable; no workflow
-was triggered. The previously prepared crate does not include this upgrade.
+was triggered. The crate prepared at that stage did not include this upgrade; published 1.1.20 does.
 
 ### 1.1.18 local release validation and coverage
 
@@ -143,8 +235,9 @@ command history, comparison filters/refresh, Transfer Center actions and visual
 polish. Implementation-stage records below retain their original validation
 versions and results; they are not claims of fresh 1.1.18 platform coverage.
 
-## Unreleased everyday diagnostics and review polish
+## Everyday diagnostics and review polish — included by 1.1.20
 
+This section records implementation-stage validation; the functionality is now shipped.
 System Information adds a snapshot report preview and explicit clipboard copy.
 Paths are hidden by default; raw causes, credentials, connection details and
 command history are excluded. Enabled/compiled plugin states are included;
@@ -858,7 +951,7 @@ Faster-processing and timing follow-up:
   testing, mixed HDR/SDR merging, final duration, settings cancellation, resize
   and terminal restoration. No version/configuration change or dependency added.
 
-Current local follow-up validation: **1,277 native tests passed, 14 opt-in tests
+Historical local follow-up validation: **1,277 native tests passed, 14 opt-in tests
 ignored**, with the real video/media fixtures exercised separately. Native and
 macOS Intel all-target Clippy, no-default-features, 44 Python helper tests,
 13 workflow-policy tests, formatting and diff checks passed. Linux ARM64/x86_64

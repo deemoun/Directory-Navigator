@@ -112,6 +112,12 @@ Report what actually ran and any skipped platform checks.
   when runtime validation on a platform is out of scope. Avoid platform-specific
   paths, shell commands, timestamp precision and filesystem assumptions; gate
   genuinely platform-specific tests explicitly.
+- For deletion tests, distinguish write/read-only attributes from actual delete
+  authorization. Rust's Windows `remove_file` can delete read-only files. Use a
+  private native-operation baseline for filesystem-dependent behavior and explicit
+  restrictions (such as a handle denying delete sharing) for refusal tests. Check
+  retained contents/attributes on failure and release owned handles before cleanup;
+  do not assume a platform's raw errors always map to a particular `ErrorKind`.
 - Keep tests independent and safe under parallel execution. Use private fixtures,
   bounded waits and observable state transitions rather than timing assumptions.
   Repeat timing-sensitive regressions and run their containing suite together to
@@ -120,6 +126,11 @@ Report what actually ran and any skipped platform checks.
   regressions before calling it CI-verified. Local success alone does not prove
   the platform matrix passes. State unavailable or skipped checks explicitly;
   do not push or trigger workflows without authorization just to obtain results.
+
+- Record exact-commit CI separately from local checks. Distinguish the core release
+  gate, the lighter Intel macOS build/smoke gate and the full-test workflow; skipped
+  steps and blocked cross-checks are not passing tests. Keep older validation counts
+  explicitly historical when refreshing `PROJECT_STATE.md`.
 
 - For UI changes, check English/Russian, default/custom colors, 80×25 and larger
   terminals, resize, clipping, cursor/hit alignment and immutable redraws as relevant.
