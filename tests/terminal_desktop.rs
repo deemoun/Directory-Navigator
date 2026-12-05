@@ -2645,3 +2645,45 @@ fn about_dn_logo_link_resize_and_terminal_restoration() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn settings_save_conflict_explains_recovery_and_escape_restores_terminal() -> io::Result<()> {
+    use dn::localization::Language;
+    for language in [Language::English, Language::Russian] {
+        let preferences = format!("[regional]\nlanguage='{}'\n", language.key());
+        let mut s = Session::with_preferences("settings-save-guidance", &preferences)?;
+        s.wait("manager ready", |s| {
+            s.manager_document_ready() && s.command_prompt_active()
+        })?;
+        let path = s.root.join("settings/dn/config.conf");
+        let mut changed = fs::read(&path)?;
+        changed.extend_from_slice(b"\n# private external-change fixture\n");
+        fs::write(&path, &changed)?;
+        s.send(b"\x1bos", "settings conflict guidance", |s| {
+            s.text().contains(language.text("Cannot save settings."))
+                && s.text().contains(if language == Language::English {
+                    "settings file changed"
+                } else {
+                    "Файл настроек"
+                })
+        })?;
+        s.send(b"\x1b[F", "settings recovery exit instructions", |s| {
+            s.text().contains("Esc")
+                && s.text().contains(if language == Language::English {
+                    "without"
+                } else {
+                    "сохранения"
+                })
+        })?;
+        s.resize(100, 32)?;
+        s.resize(80, 25)?;
+        s.send(
+            b"\x1b",
+            "dismiss settings error",
+            Session::command_prompt_active,
+        )?;
+        assert_eq!(fs::read(&path)?, changed);
+        s.finish()?;
+    }
+    Ok(())
+}

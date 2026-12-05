@@ -4,9 +4,9 @@
 
 Source: https://github.com/aovestdipaperino/turbo-vision-4-rust
 
-Published crate: https://crates.io/crates/turbo-vision/4.1.0
+Published crate: https://crates.io/crates/turbo-vision/4.2.0
 
-Version: `4.1.0`, registry source revision `a1e2d829e318121116fd22a3254862a211636f13`.
+Version: `4.2.0`, registry source revision `b608255b1112b030f4a8c260b737546b9a962692`.
 
 MIT License
 

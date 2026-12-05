@@ -495,7 +495,7 @@ a GitHub Release. **Rust checks** is also manual-only: open it in Actions and ch
 
 The registry package is `directory-navigator`; its executable and Rust library
 are `dn`. Dependencies use published crates.io versions, including unmodified
-Turbo Vision 4.1.0. DN contains its terminal-cell and translated-caption adapters;
+Turbo Vision 4.2.0. DN contains its terminal-cell and translated-caption adapters;
 no framework fork is required.
 
 Before manually publishing, review `cargo package --list`, run

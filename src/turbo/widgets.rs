@@ -755,9 +755,9 @@ pub(crate) fn status(label: &str) -> Native {
     );
     let mut result = native(control, text);
     result.appearance = Appearance::Status(true);
-    // StatusLine 4.1.0 tests UTF-8 byte length before drawing an item.
-    // Keep its native shortcut painting, but provide enough offscreen cells
-    // for encoded graphemes and its delimiters; crop to the declared hit area.
+    // Paint a complete native item before cropping to DN's narrow hit area.
+    // The byte-sized budget also covers encoded graphemes and delimiters;
+    // 4.2's character counting does not remove the need to crop long captions.
     result.overscan = label
         .len()
         .saturating_sub(label.chars().count())
@@ -1088,6 +1088,34 @@ mod tests {
                 .collect::<String>();
             assert!(text.contains("Alt+F6 Следующее окно"), "{text}");
             assert!(scene.cells.keys().all(|(x, y)| *x < 25 && *y == 0));
+        }
+    }
+    #[test]
+    fn narrow_russian_encoding_status_keeps_its_key_and_clipped_caption() {
+        for profile in [PaletteProfile::ClassicDn, PaletteProfile::Terminal] {
+            let mut scene = super::super::scene::Scene {
+                width: 10,
+                height: 2,
+                profile,
+                cells: BTreeMap::new(),
+                regions: Vec::new(),
+                cursor: None,
+            };
+            paint_into(
+                &mut scene,
+                function_status("F8 ", "Кодировка", true),
+                Rect::new(0, 0, 8, 1),
+            );
+            let text: String = (0..8)
+                .map(|x| {
+                    scene
+                        .cells
+                        .get(&(x, 0))
+                        .map_or(" ", |cell| cell.text.as_str())
+                })
+                .collect();
+            assert_eq!(text, "F8 Кодир");
+            assert!(scene.cells.keys().all(|(x, y)| *x < 8 && *y == 0));
         }
     }
     #[test]

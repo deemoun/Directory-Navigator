@@ -75,6 +75,32 @@ sensitivity; the unchanged scenario passed in the isolated full run. Linux and
 Windows cross-checks remain blocked by the missing GNU cross-compiler/Windows
 SDK. No platform CI or publication was performed.
 
+### Source update — Turbo Vision 4.2.0
+
+The framework is pinned to 4.2.0, retaining disabled default features and DN's
+own EN/RU catalogs, cell/grapheme adapters and terminal ownership. DN remains
+1.1.19. No registry source patch or Fluent migration is applied.
+
+A direct 4.1.0/4.2.0 cell comparison identified the only shared-frame changes:
+the previously blank Russian editor encoding caption is visible at 80 columns.
+Only the 12 affected hashes out of 320 were updated; explicit clipped-caption
+and frame assertions cover the fix. Historical 4.1.0 migration evidence below
+remains historical. Runtime/platform evidence for this update is separate from
+older release results.
+
+Upgrade validation on macOS ARM64 passed 1,533 native tests with 15 existing
+ignores, 57 helper tests and 16 workflow-policy tests. Native/Intel strict
+all-target Clippy and no-default-features checks passed. Four rebuilt-release
+terminal scenarios covered encoding, About, settings errors and custom colors,
+with terminal restoration. The release executable still reports 1.1.19.
+
+The published 4.2.0 core library, using the dependency graph's disabled default
+features, passed direct locked checks for Windows MSVC and Linux x86-64/ARM64.
+These are library checks, not full DN builds or runtime evidence. Full DN
+cross-checks still stop in Ring at missing Windows SDK headers/GNU cross-compilers.
+Actual Linux/Windows runtime checks and platform CI were unavailable; no workflow
+was triggered. The previously prepared crate does not include this upgrade.
+
 ### 1.1.18 local release validation and coverage
 
 Release-candidate validation on macOS ARM64 passed **746 core release-gate tests**

@@ -2544,3 +2544,17 @@ warnings after publication keep their existing separate handling.
 ## Update notice in About
 
 Opening About starts one bounded background HTTPS check per session against the project’s latest published stable GitHub release. A newer version adds a red notice (click it or press U to open the fixed GitHub latest-release page); current, unavailable, draft and prerelease results add nothing. No startup check, automatic download, installation, credentials, filenames or paths are sent. Closing About does not open another dialog or change focus when the check finishes. Publishing only to crates.io does not update GitHub release metadata.
+
+### When settings cannot be saved
+
+The error dialog shows the configuration path, original cause and recovery steps.
+Close it with Close or Esc to keep working; accepted preferences stay in memory.
+For an external-change conflict, Load desktop replaces current preferences with
+the saved ones: note changes you want to reapply before loading. Reloading does
+not repair permissions, a read-only filesystem or insufficient disk space.
+
+For a lock, first let another instance finish saving. Remove the adjacent `.lock`
+file only after confirming no other DN instance is saving. DN never removes it
+automatically. To leave without saving settings, close the error and turn off
+Save settings on exit in Options → Configuration → System Setup for this session.
+Normal document-save and transfer exit guards still apply.

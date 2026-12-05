@@ -1,10 +1,19 @@
 # Turbo Vision migration status
 
-Turbo Vision 4.1.0 is the sole application UI toolkit. The previous UI toolkit is
+Turbo Vision 4.2.0 is the sole application UI toolkit. The previous UI toolkit is
 absent from Cargo.toml, Cargo.lock, source/test imports and the dependency graph.
 The legacy renderer, transport adapter, feature gates and duplicate pane/game
-painters have been deleted. Windows and Linux validation remains out of scope
-for this finishing pass. Local runtime validation targets macOS ARM64.
+painters have been deleted. Platform runtime coverage is recorded separately in PROJECT_STATE.md;
+cross-compilation alone does not establish it.
+
+## 4.2.0 compatibility
+
+The dependency is pinned to 4.2.0 with default features disabled. DN retains its
+EN/RU catalogs; the optional Fluent feature is not enabled. The framework now
+fixes several multibyte-text measurements, built-in dialog layouts and the
+Yes/No/Cancel mask. DN's cell/grapheme transport, explicit translated captions,
+owned dialogs and filesystem safeguards remain in place. Character-count fixes
+upstream do not replace DN's handling of wide graphemes and terminal cells.
 
 ## Native architecture
 

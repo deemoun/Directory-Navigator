@@ -4,6 +4,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Typed recovery hints; presentation must not guess from operating-system text.
+#[derive(Debug)]
+pub(crate) enum SaveIssue {
+    Changed,
+    Locked(PathBuf),
+}
+impl std::fmt::Display for SaveIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Changed => f.write_str(
+                "Settings changed outside this instance. Load desktop before saving again",
+            ),
+            Self::Locked(path) => write!(
+                f,
+                "Settings are locked: {}.lock. If no other copy is saving, remove this stale lock",
+                path.display()
+            ),
+        }
+    }
+}
+impl std::error::Error for SaveIssue {}
+
 pub(super) const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 pub(crate) fn read_bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
     use std::io::Read;
@@ -120,9 +142,7 @@ impl Store {
         }
         let _lock = SaveLock::acquire(&path)?;
         if read_bytes(&path)? != self.disk {
-            return Err(io::Error::other(
-                "Settings changed outside this instance. Load desktop before saving again",
-            ));
+            return Err(io::Error::other(SaveIssue::Changed));
         }
         config.save_preserving(&path, self.disk.as_deref())?;
         self.disk = read_bytes(&path)?;
@@ -180,8 +200,10 @@ impl SaveLock {
     pub(crate) fn acquire(path: &Path) -> io::Result<Self> {
         Self::try_acquire(path).map_err(|error| {
             if error.kind() == io::ErrorKind::AlreadyExists {
-                io::Error::other(format!("Settings are locked: {}.lock. If no other copy is saving, remove this stale lock", path.display()))
-            } else { error }
+                io::Error::other(SaveIssue::Locked(path.to_path_buf()))
+            } else {
+                error
+            }
         })
     }
     pub(crate) fn try_acquire(path: &Path) -> io::Result<Self> {

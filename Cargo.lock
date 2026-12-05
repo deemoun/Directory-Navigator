@@ -5516,9 +5516,9 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "turbo-vision"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39fb52a194fc66c3f3b089a5169594f0667832729fd5f0b09da12465922fb6d4"
+checksum = "1e2fa9252c779e4d3da85ea0e142bc45d0d6875e8a7175f8f4ae0ab4d3ed6de5"
 dependencies = [
  "chrono",
  "log",

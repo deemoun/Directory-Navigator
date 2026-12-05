@@ -169,3 +169,55 @@ fn wrong_archive_password_has_inline_advice_and_owned_help_without_echoing_secre
     assert!(a.modals.archive_dialog().is_some());
     Ok(())
 }
+
+#[test]
+fn settings_conflict_and_lock_explain_recovery_without_discarding_preferences() -> io::Result<()> {
+    for language in [Language::English, Language::Russian] {
+        for locked in [false, true] {
+            let f = support::Fixture::new("settings-recovery-advice")?;
+            let mut app = f.app()?;
+            support::wait(&mut app);
+            app.config.language = language;
+            let path = f.0.join("settings.conf");
+            app.config_store = Store::new(Some(path.clone()));
+            app.save_config();
+            assert!(app.last_dialog().is_none());
+            app.config.show_clock = false;
+            let lock = path.with_file_name("settings.conf.lock");
+            if locked {
+                fs::write(&lock, b"private test lock")?;
+            } else {
+                fs::write(&path, "config_version=2\n[application]\nclock=true\n")?;
+            }
+            let before = fs::read(&path)?;
+            app.save_config();
+            let message = &app.last_dialog().unwrap().message;
+            if locked {
+                assert!(message.contains(if language == Language::English {
+                    "Do not remove an active lock"
+                } else {
+                    "Не удаляйте активную блокировку"
+                }));
+                assert!(lock.exists());
+            } else {
+                assert!(message.contains(if language == Language::English {
+                    "This replaces your current preferences"
+                } else {
+                    "Текущие настройки будут заменены"
+                }));
+            }
+            assert!(message.contains(if language == Language::English {
+                "Save settings on exit"
+            } else {
+                "Автосохранение настроек"
+            }));
+            assert!(!app.config.show_clock);
+            assert_eq!(fs::read(&path)?, before);
+            support::key(&mut app, crossterm::event::KeyCode::Esc);
+            assert!(app.last_dialog().is_none());
+            app.config.save_on_exit = false;
+            assert!(app.save_settings_on_exit());
+        }
+    }
+    Ok(())
+}

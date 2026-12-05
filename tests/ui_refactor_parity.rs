@@ -7,7 +7,8 @@
 //! Markdown-preview controls. Russian tool footers preserve every shortcut and
 //! the full Close caption, including at 80 columns. System Setup includes the
 //! session restoration selector and opt-in command history. History includes its
-//! Cancel-first clear action; other frame expectations are unchanged.
+//! Cancel-first clear action. Turbo Vision 4.2 restores the clipped Russian
+//! F8 Encoding footer; only the corresponding narrow editor frames changed.
 mod support;
 use dn::{
     editor::{self, EditorAction as A},
@@ -129,6 +130,24 @@ fn shared_logic_preserves_native_frames() -> io::Result<()> {
                         }
                         let snapshot = layout::prepare(&mut a, Rect::new(0, 0, w, h));
                         let result = ui::render(&a, &snapshot);
+                        if language == Language::Russian && w == 80 && matches!(case, 8..=10) {
+                            let buffer = Buffer::rendered(ui::render(&a, &snapshot));
+                            let footer: String = buffer
+                                .content
+                                .chunks(usize::from(w))
+                                .last()
+                                .unwrap()
+                                .iter()
+                                .map(|cell| cell.symbol())
+                                .collect();
+                            // Function-key prefixes vary by palette/shortcut profile;
+                            // the encoding caption itself must never disappear.
+                            assert!(
+                                footer.contains("Коди"),
+                                "Russian encoding caption must remain visible: {footer}"
+                            );
+                        }
+
                         // Verify the reason for intentional snapshot changes independently
                         // of hashes: new controls stay reachable and translations fit.
                         if matches!(case, 13..=15) {

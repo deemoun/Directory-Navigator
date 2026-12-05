@@ -74,7 +74,7 @@ impl App {
                 true
             }
             Err(error) => {
-                self.error(self.settings_error("Cannot load settings.", &error, false));
+                self.error(self.settings_error("Cannot load settings.", &error, false, false));
                 false
             }
         }
@@ -85,22 +85,38 @@ impl App {
         summary: &'static str,
         error: &std::io::Error,
         exiting: bool,
+        saving: bool,
     ) -> String {
+        use crate::config::store::SaveIssue;
         use crate::error_report::{Outcome, Report};
-        let advice = if exiting {
-            "Exit cancelled. Retry Save desktop, or turn off Save settings on exit in System Setup to exit without saving."
-        } else {
-            "Check the configuration path and access permissions. If another DN instance changed settings, use Load desktop before saving again."
+        let issue = error
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<SaveIssue>());
+        let advice = match issue {
+            _ if !saving => "Check that the configuration path is accessible and your account can read it. Repair the path or read permissions, then retry Options → Load desktop. Current preferences remain in memory; do not overwrite an unreadable configuration file.",
+            Some(SaveIssue::Changed) => "The settings file changed on disk. Close this dialog, then choose Options → Load desktop to use the saved settings. This replaces your current preferences; note any changes you want to reapply, then use Options → Save desktop.",
+            Some(SaveIssue::Locked(_)) => "Another DN instance may be saving. Close this dialog and wait for it to finish, then try Options → Save desktop. If all other DN instances are closed and the lock remains, remove only the .lock file beside the configuration file shown above, then retry. Do not remove an active lock.",
+            None => match error.kind() {
+                std::io::ErrorKind::PermissionDenied => "Check that your account can write both the configuration file and its parent directory. Remove their read-only restriction or repair ownership/permissions using your system tools, then retry Options → Save desktop. Reloading settings will not fix write permissions.",
+                std::io::ErrorKind::ReadOnlyFilesystem => "The configuration filesystem is read-only. Make it writable or reconnect the drive, then retry Options → Save desktop. Reloading settings will not make it writable.",
+                std::io::ErrorKind::StorageFull => "Free space on the filesystem containing the configuration file, then retry Options → Save desktop. Reloading settings will not free space.",
+                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::IsADirectory => "The configuration path has the wrong file type. Check the path shown above: its parent must be a directory and the configuration must be a regular file. Move the conflicting item aside only after preserving it, then retry.",
+                _ => "Check the configuration path and the original cause below. Repair the path or filesystem problem before retrying Options → Save desktop. Load desktop only when you intend to replace current preferences with those saved on disk.",
+            },
         };
         let mut report =
             Report::new(summary, error.to_string(), advice).outcome(Outcome::PreferencesRetained);
-        if !exiting && error.kind() == std::io::ErrorKind::StorageFull {
-            report = report.io(error.kind());
-        }
         if let Ok(path) = self.config_store.path() {
             report = report.path("Configuration", path);
         }
-        report.render(self.config.language)
+        let mut message = report.render(self.config.language);
+        message.push_str("\n\n");
+        message.push_str(self.config.language.text(if exiting {
+            "Exit cancelled. Close / Esc returns to DN. Retry Save desktop, or open Options → Configuration → System Setup and turn off Save settings on exit to exit without saving."
+        } else {
+            "Close / Esc returns to DN; your current preferences remain in memory. To exit without saving them, open Options → Configuration → System Setup and turn off Save settings on exit for this session."
+        }));
+        message
     }
     fn save_session_config(&mut self, force: bool) -> std::io::Result<bool> {
         let mut config = self.config.clone();
@@ -119,7 +135,9 @@ impl App {
                     self.notice = format!("Settings saved to {}", path.display());
                 }
             }
-            Err(error) => self.error(self.settings_error("Cannot save settings.", &error, false)),
+            Err(error) => {
+                self.error(self.settings_error("Cannot save settings.", &error, false, true))
+            }
         }
     }
 
@@ -133,7 +151,7 @@ impl App {
             Ok(_) => true,
             Err(error) => {
                 self.abort_quit();
-                self.error(self.settings_error("Cannot save settings.", &error, true));
+                self.error(self.settings_error("Cannot save settings.", &error, true, true));
                 false
             }
         }
