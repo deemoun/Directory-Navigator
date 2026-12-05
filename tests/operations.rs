@@ -544,3 +544,128 @@ fn replaced_destination_ancestor_is_not_used_for_publication_or_cleanup() -> io:
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn permanent_delete_reports_blocked_parent_and_retains_remaining_items() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    // Root bypasses the discretionary permissions this regression exercises.
+    if unsafe { libc::geteuid() } == 0 {
+        return Ok(());
+    }
+    let temp = Temp::new()?;
+    fs::create_dir(temp.0.join("blocked"))?;
+    fs::write(temp.0.join("first"), b"remove")?;
+    fs::write(temp.0.join("blocked/Ё keep.txt"), b"keep")?;
+    fs::set_permissions(temp.0.join("blocked"), fs::Permissions::from_mode(0o500))?;
+    let mut completed = 0;
+    let result = operations::run(
+        &temp.plan(Kind::Delete, &["first", "blocked/Ё keep.txt"], ""),
+        &AtomicBool::new(false),
+        |p| completed = p.files,
+    );
+    fs::set_permissions(temp.0.join("blocked"), fs::Permissions::from_mode(0o700))?;
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("Remove file or link"));
+    assert!(error.to_string().contains("Ё keep.txt"));
+    assert_eq!(completed, 1);
+    assert!(!temp.0.join("first").exists());
+    assert_eq!(fs::read(temp.0.join("blocked/Ё keep.txt"))?, b"keep");
+    run(&temp.plan(Kind::Delete, &["blocked"], ""))?;
+    assert!(!temp.0.join("blocked").exists());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn permanent_delete_readonly_file_depends_on_parent_permissions() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp::new()?;
+    fs::write(temp.0.join("readonly"), b"remove")?;
+    fs::set_permissions(temp.0.join("readonly"), fs::Permissions::from_mode(0o400))?;
+    run(&temp.plan(Kind::Delete, &["readonly"], ""))?;
+    assert!(!temp.0.join("readonly").exists());
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn permanent_delete_windows_readonly_file_is_retained_without_changing_attributes() -> io::Result<()>
+{
+    let temp = Temp::new()?;
+    let path = temp.0.join("readonly.txt");
+    fs::write(&path, b"keep")?;
+    let original = fs::metadata(&path)?.permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&path, readonly)?;
+    let result = run(&temp.plan(Kind::Delete, &["readonly.txt"], ""));
+    let retained = fs::read(&path);
+    let unchanged = fs::metadata(&path)?.permissions().readonly();
+    fs::set_permissions(&path, original)?;
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(retained?, b"keep");
+    assert!(unchanged);
+    run(&temp.plan(Kind::Delete, &["readonly.txt"], ""))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn permanent_delete_windows_directory_link_keeps_target() -> io::Result<()> {
+    let temp = Temp::new()?;
+    fs::create_dir(temp.0.join("outside"))?;
+    fs::write(temp.0.join("outside/keep"), b"safe")?;
+    let target = fs::canonicalize(temp.0.join("outside"))?;
+    match std::os::windows::fs::symlink_dir(&target, temp.0.join("link")) {
+        Ok(()) => {}
+        Err(error) if error.raw_os_error() == Some(1314) => {
+            eprintln!("Directory symlink check unavailable: Windows requires symlink privilege");
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    }
+    run(&temp.plan(Kind::Delete, &["link"], ""))?;
+    assert!(fs::symlink_metadata(temp.0.join("link")).is_err());
+    assert_eq!(fs::read(temp.0.join("outside/keep"))?, b"safe");
+    Ok(())
+}
+
+#[test]
+fn permanent_delete_does_not_remove_new_children_created_during_traversal() -> io::Result<()> {
+    let temp = Temp::new()?;
+    let root = temp.0.join("changing");
+    fs::create_dir(&root)?;
+    fs::write(root.join("old.txt"), b"remove")?;
+    let mut visits = 0;
+    let result = operations::run(
+        &temp.plan(Kind::Delete, &["changing"], ""),
+        &AtomicBool::new(false),
+        |p| {
+            if p.path == root {
+                visits += 1;
+                if visits == 2 {
+                    fs::write(root.join("new.txt"), b"retain new file").expect("private fixture");
+                }
+            }
+        },
+    );
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::DirectoryNotEmpty);
+    assert!(error.to_string().contains("Remove directory"));
+    assert_eq!(fs::read(root.join("new.txt"))?, b"retain new file");
+    assert!(!root.join("old.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn permanent_delete_missing_selected_item_names_it_before_any_removal() -> io::Result<()> {
+    let temp = Temp::new()?;
+    fs::write(temp.0.join("keep.txt"), b"retained")?;
+    let error = run(&temp.plan(Kind::Delete, &["keep.txt", "missing.txt"], "")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert!(error.to_string().contains("missing.txt"));
+    assert_eq!(fs::read(temp.0.join("keep.txt"))?, b"retained");
+    Ok(())
+}

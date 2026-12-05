@@ -2687,3 +2687,44 @@ fn settings_save_conflict_explains_recovery_and_escape_restores_terminal() -> io
     }
     Ok(())
 }
+
+#[test]
+fn permanent_delete_permission_failure_retains_files_and_restores_terminal() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return Ok(());
+    }
+    let mut s =
+        Session::with_preferences("delete-permissions", "[file_manager]\nuse_trash=false\n")?;
+    s.wait("manager ready", |s| {
+        s.manager_document_ready() && s.command_prompt_active()
+    })?;
+    let blocked = s.root.join("blocked");
+    fs::create_dir(&blocked)?;
+    fs::write(blocked.join("keep.txt"), b"retained")?;
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o500))?;
+    let result = (|| -> io::Result<()> {
+        s.send(b"\x12", "refresh deletion fixture", |s| {
+            s.text().contains("blocked")
+        })?;
+        s.select_file("blocked")?;
+        s.send(b"\x1b[19~", "permanent deletion confirmation", |s| {
+            s.text().contains("Confirm permanent deletion")
+        })?;
+        s.send(b"\r", "confirm permanent deletion", |s| {
+            s.text().contains("Permanent deletion did not finish.")
+        })?;
+        s.resize(100, 32)?;
+        s.resize(80, 25)?;
+        s.send(
+            b"\x1b",
+            "dismiss deletion failure",
+            Session::command_prompt_active,
+        )?;
+        Ok(())
+    })();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700))?;
+    result?;
+    assert_eq!(fs::read(blocked.join("keep.txt"))?, b"retained");
+    s.finish()
+}

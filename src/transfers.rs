@@ -177,12 +177,16 @@ impl Entry {
             return Some(Report::new("Bluetooth transfer did not finish.", cause.clone(), "Completed files are retained. Check the receiver before retrying; delivery may be unconfirmed.").text("Source", &self.source_summary()).text("Destination", &self.destination_summary()));
         }
         let cancelled = self.status == Status::Cancelled;
+        let local_delete =
+            self.plan.kind == operations::Kind::Delete && self.remote_destination.is_none();
         let summary = if cancelled {
             "Operation cancelled."
         } else if self.extracting {
             "Archive extraction did not finish."
         } else if self.packing {
             "ZIP creation or update did not finish."
+        } else if local_delete {
+            "Permanent deletion did not finish."
         } else if self.plan.kind == operations::Kind::Move {
             "Move did not finish."
         } else {
@@ -201,6 +205,14 @@ impl Entry {
         } else {
             Outcome::Partial
         });
+        if local_delete {
+            report = Report::permanent_deletion(
+                cause.clone(),
+                self.error_kind,
+                cancelled,
+                self.started.is_some(),
+            );
+        }
         if let Some(destination) = &self.remote_destination {
             return Some(
                 report
@@ -215,6 +227,9 @@ impl Entry {
         }
         if let Some(source) = self.plan.sources.first() {
             report = report.path("Source", source);
+        }
+        if local_delete {
+            return Some(report);
         }
         Some(report.path("Destination", &self.plan.destination))
     }
@@ -1696,6 +1711,37 @@ mod tests {
         assert!(cancelled.contains("отменена"));
         assert!(!cancelled.contains("не завершена"));
         assert_eq!(e.progress.files, 1);
+    }
+    #[test]
+    fn permanent_deletion_errors_explain_permissions_without_a_destination() {
+        let (_temp, mut app, id, _) = fixture();
+        fail(
+            &mut app,
+            id,
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "private injected permission failure",
+            ),
+            Instant::now(),
+        );
+        let entry = app
+            .transfers
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .unwrap();
+        entry.plan.kind = operations::Kind::Delete;
+        entry.started = Some(Instant::now());
+        for language in [
+            crate::localization::Language::English,
+            crate::localization::Language::Russian,
+        ] {
+            let text = entry.error_report().unwrap().render(language);
+            assert!(text.starts_with(language.text("Permanent deletion did not finish.")));
+            assert!(text.contains(language.text("Items already permanently deleted cannot be restored by DN. Remaining items have not been automatically retried.")));
+            assert!(!text.contains(&format!("{}:", language.text("Destination"))));
+            assert!(text.contains("private injected permission failure"));
+        }
     }
     #[test]
     fn failed_transfer_shows_summary_cause_and_advice_inside_its_five_rows() -> io::Result<()> {

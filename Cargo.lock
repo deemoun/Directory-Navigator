@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "directory-navigator"
-version = "1.1.19"
+version = "1.1.20"
 dependencies = [
  "arboard",
  "argon2",

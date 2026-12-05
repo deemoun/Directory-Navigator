@@ -492,7 +492,7 @@ fn remove_leaf(path: &Path, metadata: &Metadata) -> io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        if metadata.is_symlink() && metadata.file_attributes() & 0x10 != 0 {
+        if crate::platform_fs::directory_link(metadata) && metadata.file_attributes() & 0x10 != 0 {
             return fs::remove_dir(path);
         }
     }
@@ -695,7 +695,12 @@ fn run_with_capabilities(
                 "Cannot operate on a filesystem root or parent entry",
             ));
         }
-        fs::symlink_metadata(source)?;
+        let metadata = fs::symlink_metadata(source);
+        if plan.kind == Kind::Delete {
+            copy_step(metadata, "Inspect deletion source", source)?;
+        } else {
+            metadata?;
+        }
     }
     if plan.kind == Kind::Trash {
         crate::trash_support::move_items(
@@ -748,14 +753,19 @@ fn run_with_capabilities(
                 progress.path = display_path(&path);
                 notify(&progress);
                 check(cancel)?;
-                guards.verify_parent(&path)?;
-                let metadata = verify_entry(&path, &source.metadata)?;
-                if metadata.is_dir() {
+                copy_step(guards.verify_parent(&path), "Check deletion parent", &path)?;
+                let metadata = copy_step(
+                    verify_entry(&path, &source.metadata),
+                    "Check deletion entry",
+                    &path,
+                )?;
+                if metadata.is_dir() && !crate::platform_fs::directory_link(&metadata) {
                     if leave {
-                        fs::remove_dir(&path)?;
+                        copy_step(fs::remove_dir(&path), "Remove directory", &path)?;
                         progress.files += 1;
+                        notify(&progress);
                     } else {
-                        guards.capture(&path)?;
+                        copy_step(guards.capture(&path), "Check deletion directory", &path)?;
                         stack.push((
                             Source {
                                 path: path.clone(),
@@ -763,20 +773,37 @@ fn run_with_capabilities(
                             },
                             true,
                         ));
-                        for child in fs::read_dir(&path)? {
+                        for child in
+                            copy_step(fs::read_dir(&path), "Read directory for deletion", &path)?
+                        {
                             check(cancel)?;
-                            guards.verify_directory(&path)?;
-                            let path = child?.path();
-                            let metadata = fs::symlink_metadata(&path)?;
+                            copy_step(
+                                guards.verify_directory(&path),
+                                "Check deletion directory",
+                                &path,
+                            )?;
+                            let path =
+                                copy_step(child, "Read directory entry for deletion", &path)?
+                                    .path();
+                            let metadata = copy_step(
+                                fs::symlink_metadata(&path),
+                                "Inspect deletion entry",
+                                &path,
+                            )?;
                             stack.push((Source { path, metadata }, false));
                         }
                     }
                 } else {
-                    remove_leaf(&path, &metadata)?;
+                    copy_step(remove_leaf(&path, &metadata), "Remove file or link", &path)?;
                     progress.files += 1;
+                    notify(&progress);
                 }
             }
-            crate::platform_fs::sync_parent(&root)?;
+            copy_step(
+                crate::platform_fs::sync_parent(&root),
+                "Deletion completed but parent synchronization failed",
+                &root,
+            )?;
         }
         return Ok(progress);
     }

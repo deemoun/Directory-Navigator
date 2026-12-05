@@ -377,6 +377,10 @@ impl App {
             }
         }
         if let Some(result) = finished {
+            let deleted = self
+                .job
+                .as_ref()
+                .is_some_and(|job| job.kind == Kind::Delete);
             let trashed = self.job.as_ref().is_some_and(|job| job.kind == Kind::Trash);
             let moved = self.job.as_ref().is_some_and(|job| job.kind == Kind::Move);
             self.last_operation = Some(result.clone());
@@ -430,9 +434,19 @@ impl App {
                     }
                 }
                 Err(message) => {
-                    let report=crate::error_report::Report::new("File operation did not finish.",message.message.clone(),"Review completed items before retrying. Refresh the panels and check the source and destination.")
+                    let report = if deleted {
+                        crate::error_report::Report::permanent_deletion(
+                            message.message.clone(),
+                            Some(message.kind),
+                            message.kind == io::ErrorKind::Interrupted,
+                            true,
+                        )
+                        .path("At", &message.progress.path)
+                    } else {
+                        crate::error_report::Report::new("File operation did not finish.",message.message.clone(),"Review completed items before retrying. Refresh the panels and check the source and destination.")
                         .path("At",&message.progress.path)
-                        .outcome(if message.kind==std::io::ErrorKind::Interrupted {crate::error_report::Outcome::Cancelled}else{crate::error_report::Outcome::Partial});
+                        .outcome(if message.kind==std::io::ErrorKind::Interrupted {crate::error_report::Outcome::Cancelled}else{crate::error_report::Outcome::Partial})
+                    };
                     self.error(report.render(self.config.language));
                 }
             }

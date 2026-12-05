@@ -2558,3 +2558,15 @@ file only after confirming no other DN instance is saving. DN never removes it
 automatically. To leave without saving settings, close the error and turn off
 Save settings on exit in Options → Configuration → System Setup for this session.
 Normal document-save and transfer exit guards still apply.
+
+### Permanent deletion and permissions
+
+Permanent deletion reports the failed removal step and item in its original cause.
+Completed removals cannot be undone by DN; remaining items are not automatically
+retried. DN does not change permissions or request elevated access to force deletion.
+On Unix, deleting an entry requires appropriate access to its containing directory
+and ancestors; a file's own write bit is not sufficient. ACLs, sticky directories,
+immutable flags and read-only mounts can also prevent deletion. On Windows, check
+delete permissions, read-only attributes and handles held by other applications.
+Directory links and Windows directory reparse points are removed as entries, never
+recursively followed. Review and refresh before repeating a partially completed job.

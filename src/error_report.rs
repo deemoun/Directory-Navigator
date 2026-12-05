@@ -9,6 +9,7 @@ pub(crate) enum Outcome {
     Partial,
     Cancelled,
     PreferencesRetained,
+    DeletionStopped,
 }
 impl Outcome {
     fn text(self) -> &'static str {
@@ -18,6 +19,7 @@ impl Outcome {
         Self::Published=>"The file was published. Keep the document open until the warning is resolved.",
         Self::Partial=>"Completed items are retained. Some destinations or source removals may already be complete.",
         Self::Cancelled=>"The operation was cancelled. Completed items are retained.",
+        Self::DeletionStopped=>"Items already permanently deleted cannot be restored by DN. Remaining items have not been automatically retried.",
         Self::PreferencesRetained=>"Preferences remain available in this running instance.",
     }
     }
@@ -43,6 +45,33 @@ impl Report {
             advice,
             cause: cause.into(),
         }
+    }
+    pub(crate) fn permanent_deletion(
+        cause: impl Into<String>,
+        kind: Option<io::ErrorKind>,
+        cancelled: bool,
+        started: bool,
+    ) -> Self {
+        let advice = match kind {
+                Some(io::ErrorKind::PermissionDenied) => "Check the containing folder's delete/write permissions and access to its ancestors. On Unix, file write permission alone does not control deletion; ACLs, sticky bits and immutable flags can also block it. On Windows, check delete permissions, read-only attributes and files held open by other applications. DN does not change permissions automatically.",
+                Some(io::ErrorKind::DirectoryNotEmpty) => "The directory still contains entries, possibly created by another application. Refresh and review its contents before trying deletion again.",
+                Some(io::ErrorKind::ReadOnlyFilesystem) => "The filesystem is read-only. Check its mount or device state before trying deletion again.",
+                _ => "Review the failing item and step in the original cause. Refresh the folder before trying again. Items already permanently deleted cannot be restored by DN.",
+            };
+        Self::new(
+            if cancelled {
+                "Operation cancelled."
+            } else {
+                "Permanent deletion did not finish."
+            },
+            cause,
+            advice,
+        )
+        .outcome(if started {
+            Outcome::DeletionStopped
+        } else {
+            Outcome::Unchanged
+        })
     }
     pub(crate) fn path(mut self, label: &'static str, path: impl AsRef<Path>) -> Self {
         if self.paths.len() < 3 {
