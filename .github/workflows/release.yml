@@ -124,7 +124,7 @@ jobs:
           --test operations --test advanced_copy --test advanced_move
           --test overwrite --test transfers --test archive
           --test editor --test editor_recovery --test text_encoding
-          --test localization --test menu_definition --test windows_drives
+          --test localization --test menu_definition --test windows_drives --test mp3_player
           --test file_tools --test command_line --test command_tools --test plugin_settings --test plugin_availability
           --test experimental_plugins --test image_viewer --test workflow_policy
       - name: Test without audio

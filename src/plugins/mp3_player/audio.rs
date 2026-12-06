@@ -9,6 +9,7 @@ pub(super) struct Request {
     pub paused: bool,
     pub volume: u8,
     pub seek: Option<(u64, Duration)>,
+    pub segment: Option<cue::Segment>,
 }
 #[derive(Clone, Default)]
 pub(super) struct Snapshot {
@@ -203,7 +204,23 @@ fn run(shared: Arc<(Mutex<Mailbox>, Condvar)>) {
                 let loaded = (|| -> Result<_, String> {
                     let file = crate::filesystem::open_regular(path).map_err(|e| e.to_string())?;
                     let source = rodio::Decoder::try_from(file).map_err(|e| e.to_string())?;
-                    let duration = source.total_duration();
+                    let start = request.segment.as_ref().map_or(Duration::ZERO, |s| s.start);
+                    let end = request
+                        .segment
+                        .as_ref()
+                        .and_then(|s| s.end)
+                        .or(source.total_duration());
+                    if request.segment.is_some() && end.is_some_and(|end| start >= end) {
+                        return Err("CUE track starts beyond the audio duration".into());
+                    }
+                    let duration = end.map(|end| end.saturating_sub(start));
+                    let source = source.take_duration(
+                        request
+                            .segment
+                            .as_ref()
+                            .and_then(|s| s.end)
+                            .unwrap_or(Duration::MAX),
+                    );
                     let weak = Arc::downgrade(&shared);
                     let mut device = rodio::DeviceSinkBuilder::from_default_device()
                         .map_err(|e| describe_error(&e))?
@@ -233,6 +250,17 @@ fn run(shared: Arc<(Mutex<Mailbox>, Condvar)>) {
                     }
                     sink.append(source);
                     state.player = Some(sink.clone());
+                    // Seeking waits for the audio thread. Never hold the mailbox
+                    // while waiting: device callbacks and cancellation need it.
+                    drop(state);
+                    if !start.is_zero() {
+                        sink.try_seek(start).map_err(|e| e.to_string())?;
+                        let state = shared.0.lock().unwrap();
+                        if state.closed || state.request.generation != generation {
+                            sink.stop();
+                            return Ok(None);
+                        }
+                    }
                     Ok(Some((device, sink, duration)))
                 })();
                 match loaded {
@@ -256,7 +284,9 @@ fn run(shared: Arc<(Mutex<Mailbox>, Condvar)>) {
             }
             if let Some((serial, position)) = request.seek {
                 if last_seek != Some(serial) {
-                    if let Err(e) = sink.try_seek(position) {
+                    if let Err(e) = sink.try_seek(
+                        position + request.segment.as_ref().map_or(Duration::ZERO, |s| s.start),
+                    ) {
                         snapshot.error = Some(e.to_string());
                         sink.stop();
                     }
@@ -264,7 +294,9 @@ fn run(shared: Arc<(Mutex<Mailbox>, Condvar)>) {
                     snapshot.seek_serial = Some(serial);
                 }
             }
-            snapshot.position = sink.get_pos();
+            snapshot.position = sink
+                .get_pos()
+                .saturating_sub(request.segment.as_ref().map_or(Duration::ZERO, |s| s.start));
             snapshot.finished = sink.empty();
         }
         let mut state = shared.0.lock().unwrap();
@@ -359,6 +391,33 @@ mod tests {
             });
             assert!(engine.shared.is_none());
             assert!(!engine.snapshot().ready);
+        }
+    }
+    #[test]
+    fn cue_audio_boundaries_and_seeking_decode_without_output_device() {
+        for data in [
+            include_bytes!("../../../tests/fixtures/music/tone.wav").as_slice(),
+            include_bytes!("../../../tests/fixtures/music/tone.flac").as_slice(),
+            include_bytes!("../../../tests/fixtures/music/tone.ogg").as_slice(),
+            include_bytes!("../../../tests/fixtures/mp3/tone.mp3").as_slice(),
+        ] {
+            let decoder = rodio::Decoder::builder()
+                .with_data(std::io::Cursor::new(data))
+                .with_byte_len(data.len() as u64)
+                .with_seekable(true)
+                .build()
+                .unwrap();
+            let mut source = decoder.take_duration(Duration::from_secs(8));
+            source.try_seek(Duration::from_secs(4)).unwrap();
+            let rate = source.sample_rate().get() as usize;
+            let channels = source.channels().get() as usize;
+            let count = source.by_ref().count();
+            assert!(
+                count.abs_diff(4 * rate * channels) <= rate * channels / 10,
+                "{count}"
+            );
+            source.try_seek(Duration::from_secs(6)).unwrap();
+            assert!(source.count().abs_diff(2 * rate * channels) <= rate * channels / 10);
         }
     }
     #[test]

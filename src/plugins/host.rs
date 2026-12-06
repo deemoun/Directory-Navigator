@@ -787,7 +787,10 @@ pub(crate) fn add_mp3(app: &mut App) {
 /// Enter captures a single native regular file, independently of panel marks.
 pub(crate) fn play_mp3(app: &mut App, path: PathBuf) -> bool {
     if !crate::plugins::music_playback_available()
-        || !app.config.mp3.play_on_enter
+        || (!app.config.mp3.play_on_enter
+            && !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("cue")))
         || !app.config.plugin_enabled(MP3_PLAYER)
         || !mp3_player::supports_path(&path)
     {

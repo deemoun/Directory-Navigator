@@ -44,7 +44,7 @@ and modern filesystem handling.
 
 ## What you can do
 
-- Edit Unix permissions or Windows file attributes through File Attributes / Info (Alt+E).
+- Edit Unix permissions or Windows file attributes through File Attributes / Info (Alt+E). Music Player starts compact and supports CUE track playlists (UTF-8 or BOM-marked UTF-16) for the supported local audio formats; track boundaries, seeking and automatic advancement are respected.
 - Browse two folders side by side, mark files, and copy, move or rename them.
 - Create directories and send files to Trash with confirmation.
 - Find files, compare directories (quick marks or a read-only recursive byte report), calculate folder sizes and use bookmarks.

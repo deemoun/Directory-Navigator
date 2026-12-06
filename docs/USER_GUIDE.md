@@ -1049,6 +1049,23 @@ Supported files: **MP3**, native **FLAC**, **WAV/WAVE** (PCM or floating-point),
 and **Ogg Vorbis** (`.ogg` / `.oga`). Headers identify the actual media format;
 extensions determine which files Enter and folder imports consider. Opus,
 AAC/M4A, Ogg FLAC, and chained/multiplexed Ogg streams are outside this support.
+**CUE sheets** (`.cue`, case-insensitive) import named tracks from the supported
+local audio formats. Enter/double-click opens a CUE sheet when the plugin is enabled,
+even when automatic opening of ordinary music files is off. **Open…** starts its
+first track; **Add…** and panel imports append without interrupting playback.
+Track selection, seeking, shuffle/repeat and automatic endings use `INDEX 01`
+boundaries, including sheets referencing multiple files. Referenced audio is not
+also imported as a whole-file track during the same folder scan. CUE text must be
+UTF-8 (optional BOM) or UTF-16 with BOM; filenames are relative to the sheet.
+Disc images, unsupported audio formats and synthetic pregap silence are not supported.
+Malformed sheets or missing audio are reported without adding half a sheet;
+the existing 64-track queue limit can truncate an otherwise valid import, with a notice.
+CUE input is bounded to 1 MiB and 256 parsed tracks. No legacy encoding is guessed.
+
+The player starts **compact**, and opening music preserves the selected view.
+Use **Alt+Z** or the title-bar zoom control to expand; playback errors may expand
+the player to keep diagnostics visible.
+
 No FFmpeg or external codec installation is needed. Utilities → Music Player
 uses the new menu mnemonic S; the old Alt+U, 3 sequence remains an alias.
 The saved plugin ID and settings section stay `mp3_player`, so existing enable,

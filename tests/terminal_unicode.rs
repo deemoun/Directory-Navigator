@@ -212,3 +212,48 @@ fn cyrillic_music_metadata_filename_fallback_and_player_switching_without_audio(
     );
     s.finish()
 }
+
+#[cfg(feature = "audio")]
+#[test]
+fn cue_playlist_import_compact_expand_resize_and_terminal_restoration() -> io::Result<()> {
+    let mut s = Session::with_preferences("cue-playlist", "[plugins]\nenabled=['mp3_player']\n")?;
+    let wave = include_bytes!("fixtures/music/tone.wav");
+    fs::write(s.root.join("album.wav"), wave)?;
+    fs::write(s.root.join("album.cue"), "PERFORMER \"Ёлка\"\nTITLE \"Album\"\nFILE album.wav WAVE\nTRACK 01 AUDIO\nTITLE \"First cue track\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Second cue track\"\nINDEX 01 00:04:00\n")?;
+    s.wait("manager ready", |s| s.command_prompt_active())?;
+    s.send(b"\x12", "refresh CUE fixture", |s| {
+        s.text().contains("album.cue")
+    })?;
+    s.select_file("album.cue")?;
+    s.send(b"\x1bua", "import CUE without audio device", |s| {
+        s.plugin_document_ready()
+            && s.text().contains("Music Player")
+            && !s.text().contains("Adding music files")
+    })?;
+    assert!(
+        !s.text().contains("Playlist…"),
+        "Import must preserve compact view"
+    );
+    s.send(b"\x1bz", "expand CUE player", |s| {
+        s.text().contains("Playlist…")
+    })?;
+    click(&mut s, "Playlist…", "open CUE queue", |s| {
+        s.text().contains("First cue track") && s.text().contains("Second cue track")
+    })?;
+    assert!(s.text().contains("00:04"));
+    assert!(s.text().contains("00:08"));
+    s.resize(100, 32)?;
+    s.wait("CUE queue after resize", |s| {
+        s.text().contains("Second cue track")
+    })?;
+    s.resize(80, 25)?;
+    s.wait("CUE queue restored", |s| {
+        s.text().contains("First cue track")
+    })?;
+    s.send(b"\x1b", "close CUE queue", |s| {
+        s.text().contains("Playlist…") && !s.text().contains("Music queue · current session")
+    })?;
+    s.send(b"\x1b", "close CUE player", |s| s.command_prompt_active())?;
+    assert_eq!(fs::read(s.root.join("album.wav"))?, wave);
+    s.finish()
+}

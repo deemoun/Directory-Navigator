@@ -19,6 +19,7 @@ pub(super) struct Track {
     pub path: PathBuf,
     pub tags: tags::Tags,
     pub duration: Option<Duration>,
+    pub segment: Option<cue::Segment>,
 }
 impl Track {
     pub fn description(&self) -> String {

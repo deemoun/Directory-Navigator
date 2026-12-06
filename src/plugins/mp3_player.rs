@@ -11,6 +11,7 @@ use crate::{
 use crossterm::event::{KeyCode as K, MouseButton, MouseEventKind};
 
 mod audio;
+mod cue;
 mod formats;
 #[cfg(all(
     feature = "audio",
@@ -18,7 +19,7 @@ mod formats;
 ))]
 mod metadata;
 pub(super) fn supports_path(path: &std::path::Path) -> bool {
-    formats::Format::from_path(path).is_some()
+    formats::Format::from_path(path).is_some() || cue::is_sheet(path)
 }
 #[cfg(any(
     all(
@@ -38,7 +39,7 @@ const PLAY: usize = 2;
 const ZOOM: usize = 100;
 const CLOSE: usize = 101;
 const HELP: usize = 102;
-const HELP_TEXT: &str = "MP3, FLAC, WAV and Ogg Vorbis playback is available on macOS, Linux and Windows in builds with audio support. Enable this plugin in Options > Configuration > Plugins.\nOpen… uses DN's file picker to add and play one music file, keeping the queue and reusing an existing entry. Playlist… opens the live queue: Enter or Play starts the highlighted track; Add… chooses a file without interrupting playback. Remove applies immediately and stops playback if the current track is removed. Close/Esc keeps queue changes. Playlists are session-only; there is no playlist-file saving.\nUtilities > Add music to player imports marked files or folders from the active panel; without marks it uses the cursor entry. Folders are scanned recursively in name order, skipping links. The queue holds 64 entries. Cancel discards the whole import; closing the player cancels it too.\nPlay/Pause toggles playback; Stop resets the position. Outer arrows select previous/next tracks; −5s/+5s use the saved seek step. Volume −/+ adjusts by 10 percentage points immediately for the session only. Settings… edits the saved seek step and default volume with OK/Cancel. The elapsed/remaining control switches the single time display; remaining time has a minus sign and unknown time shows --:--. The progress bar always shows elapsed position and is display-only. Artist/title and a volume meter appear in the expanded view; the compact counter stays unchanged.\nShuffle applies immediately. Repeat opens an owned Off/One/All selector: Enter or click applies, Esc cancels. Repeat One affects automatic endings, not manual Previous/Next. Shuffle visits each track once; Previous retraces the order. Queue changes rebuild the shuffled cycle.\nInfo… shows title, artist, album and path. Track lengths and supported tags are read in the background without an audio device. Errors remain visible. Music continues while working in other windows. Closing the player, disabling the plugin or quitting DN stops audio.\nTab/Shift+Tab select controls; Enter/Space activates them. F1 opens Help. Alt+Z switches compact/expanded views; Ctrl+F5 moves the player. Open and Add file pickers can be cancelled without changing the queue or playback.";
+const HELP_TEXT: &str = "MP3, FLAC, WAV and Ogg Vorbis playback is available on macOS, Linux and Windows in builds with audio support. Enable this plugin in Options > Configuration > Plugins.\nOpen… uses DN's file picker to add and play one music file, keeping the queue and reusing an existing entry. Playlist… opens the live queue: Enter or Play starts the highlighted track; Add… chooses a file without interrupting playback. Remove applies immediately and stops playback if the current track is removed. Close/Esc keeps queue changes. Playlists are session-only; there is no playlist-file saving.\nUtilities > Add music to player imports marked files or folders from the active panel; without marks it uses the cursor entry. Folders are scanned recursively in name order, skipping links. The queue holds 64 entries. Cancel discards the whole import; closing the player cancels it too.\nPlay/Pause toggles playback; Stop resets the position. Outer arrows select previous/next tracks; −5s/+5s use the saved seek step. Volume −/+ adjusts by 10 percentage points immediately for the session only. Settings… edits the saved seek step and default volume with OK/Cancel. The elapsed/remaining control switches the single time display; remaining time has a minus sign and unknown time shows --:--. The progress bar always shows elapsed position and is display-only. Artist/title and a volume meter appear in the expanded view; the compact counter stays unchanged.\nShuffle applies immediately. Repeat opens an owned Off/One/All selector: Enter or click applies, Esc cancels. Repeat One affects automatic endings, not manual Previous/Next. Shuffle visits each track once; Previous retraces the order. Queue changes rebuild the shuffled cycle.\nInfo… shows title, artist, album and path. Track lengths and supported tags are read in the background without an audio device. Errors remain visible. Music continues while working in other windows. Closing the player, disabling the plugin or quitting DN stops audio.\nTab/Shift+Tab select controls; Enter/Space activates them. F1 opens Help. Alt+Z switches compact/expanded views; Ctrl+F5 moves the player. Open and Add file pickers can be cancelled without changing the queue or playback.\nThe player starts compact and opening music keeps the chosen view. CUE sheets build a named track playlist from local MP3, FLAC, WAV or Ogg files, using INDEX 01 boundaries. Open a CUE sheet with Enter when the plugin is enabled, or use Open…/Add…. UTF-8 and BOM-marked UTF-16 sheets are supported; keep referenced audio beside the sheet or at its relative path. Disc images and other CUE audio formats are unsupported. The 64-track queue limit still applies.";
 const PICKER_PAGE: u64 = 7;
 const PICKER_INPUT: usize = 700;
 const PICKER_CANCEL: usize = 701;
@@ -201,6 +202,7 @@ impl Mp3Player {
     fn stop(&mut self) {
         self.request.generation = self.request.generation.wrapping_add(1);
         self.request.path = None;
+        self.request.segment = None;
         self.request.seek = None;
         self.transport = Transport::Stopped;
         if self.focus < self.count() && !self.enabled(self.focus) && self.enabled(PLAY) {
@@ -224,6 +226,7 @@ impl Mp3Player {
         self.request.generation = self.request.generation.wrapping_add(1);
         self.request.path = Some(self.playlist.order[index].path.clone());
         self.request.paused = false;
+        self.request.segment = self.playlist.order[index].segment.clone();
         self.request.seek = None;
         self.snapshot = audio::Snapshot::default();
         self.transport = Transport::Playing;
@@ -308,7 +311,6 @@ impl Mp3Player {
         if !crate::plugins::music_playback_available() {
             return;
         }
-        self.expanded = true;
         if self.import.is_some()
             || self.setup_draft.is_some()
             || self.picker.is_some()
@@ -320,7 +322,10 @@ impl Mp3Player {
                 .into();
             return;
         }
-        if let Some(track) = self.playlist.order.iter().find(|t| t.path == path) {
+        if let Some(track) = self.playlist.order.iter().find(|t| {
+            (t.path == path && t.segment.is_none())
+                || t.segment.as_ref().is_some_and(|s| s.sheet == path)
+        }) {
             self.current = Some(track.id);
             self.start(ctx.now);
             return;
@@ -346,6 +351,7 @@ impl Mp3Player {
             }
             match reply {
                 Ok(result) => {
+                    let cue_error = result.cue_error.clone();
                     let errors = result.errors;
                     let limited = result.limited;
                     let count = self
@@ -356,12 +362,18 @@ impl Mp3Player {
                     }
                     self.sync_order();
                     if let Some(path) = pending.play {
-                        if let Some(track) = self.playlist.order.iter().find(|t| t.path == path) {
+                        if let Some(track) = self.playlist.order.iter().find(|t| {
+                            (t.path == path && t.segment.is_none())
+                                || t.segment.as_ref().is_some_and(|s| s.sheet == path)
+                        }) {
                             self.current = Some(track.id);
                             self.start(ctx.now);
                         }
                     }
-                    self.notice = if errors > 0 {
+                    self.notice = if let Some(error) = cue_error {
+                        self.expanded = true;
+                        format!("{}: {error}", ctx.language.text("Cannot import CUE sheet"))
+                    } else if errors > 0 {
                         format!(
                             "{}: {errors}",
                             ctx.language
@@ -1329,6 +1341,14 @@ impl Mp3Player {
                 );
             }
         }
+        // Successful opens keep the compact view, but capacity/busy notices
+        // must remain visible without requiring the user to expand it.
+        if !self.notice.is_empty() {
+            spec.caption(
+                Paragraph::new(fit_music_text(&self.notice, 32)).style(style(0x74)),
+                Rect::new(r.x + 2, r.y + 5, 32, 1),
+            );
+        }
         let labels = [
             "◄◄".into(),
             format!("−{}s", self.preferences.seek_seconds),
@@ -1498,6 +1518,7 @@ mod tests {
                     path: path.into(),
                     tags: tags::Tags::default(),
                     duration: None,
+                    segment: None,
                 }),
         );
         p.current = Some(0);
@@ -1528,6 +1549,102 @@ mod tests {
         assert_eq!(p.transport, Transport::Stopped);
         assert!(p.next_wake(ctx.now).is_none());
         assert!(fake.borrow().request.path.is_none());
+    }
+    #[cfg(feature = "audio")]
+    #[test]
+    fn opening_tracks_keeps_compact_and_cue_navigation_uses_relative_positions() {
+        let (mut p, fake) = player();
+        let ctx = context();
+        p.play_file("one.mp3".into(), &ctx);
+        assert!(!p.expanded);
+        assert_eq!(p.bounds(&ctx).height, 9);
+        for (i, track) in p.playlist.order.iter_mut().enumerate() {
+            track.path = "album.flac".into();
+            track.duration = Some(Duration::from_secs(4));
+            track.segment = Some(cue::Segment {
+                sheet: "album.cue".into(),
+                start: Duration::from_secs(i as u64 * 4),
+                end: Some(Duration::from_secs((i as u64 + 1) * 4)),
+            });
+        }
+        p.play_file("album.cue".into(), &ctx);
+        assert_eq!(p.current, Some(0));
+        assert!(!p.expanded);
+        fake.borrow_mut().snapshot = audio::Snapshot {
+            generation: p.request.generation,
+            ready: true,
+            finished: true,
+            duration: Some(Duration::from_secs(4)),
+            ..Default::default()
+        };
+        p.poll_audio(ctx.now);
+        assert_eq!(p.current, Some(1));
+        assert_eq!(
+            fake.borrow().request.segment.as_ref().unwrap().start,
+            Duration::from_secs(4)
+        );
+        fake.borrow_mut().snapshot = audio::Snapshot {
+            generation: p.request.generation,
+            ready: true,
+            duration: Some(Duration::from_secs(4)),
+            position: Duration::from_secs(1),
+            ..Default::default()
+        };
+        p.poll_audio(ctx.now);
+        p.action(3, &ctx);
+        assert_eq!(
+            fake.borrow().request.seek.unwrap().1,
+            Duration::from_secs(4)
+        );
+        assert_eq!(p.playlist.order[1].duration, Some(Duration::from_secs(4)));
+    }
+    #[test]
+    fn cue_import_completion_starts_first_segment_without_expanding_or_focus_effects() {
+        let (mut p, fake) = player();
+        let ctx = context();
+        p.requests = crate::requests::RequestScope::new(crate::requests::Owner::Document(
+            crate::desktop::WindowId::MANAGER,
+        ));
+        let task =
+            crate::task::Task::spawn_owned(&p.requests, "cue-import-test", |_| import::Result {
+                tracks: vec![(
+                    "album.wav".into(),
+                    tags::Tags {
+                        title: "First cue track".into(),
+                        ..Default::default()
+                    },
+                    Some(Duration::from_secs(4)),
+                    Some(cue::Segment {
+                        sheet: "album.cue".into(),
+                        start: Duration::from_secs(2),
+                        end: Some(Duration::from_secs(6)),
+                    }),
+                )],
+                ..Default::default()
+            })
+            .unwrap();
+        p.import = Some(import::Pending {
+            task: Some(task),
+            progress: Default::default(),
+            wake: ctx.now,
+            play: Some("album.cue".into()),
+            visited: 0,
+            found: 0,
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while p.import.is_some() && Instant::now() < deadline {
+            p.poll_import(&ctx);
+            std::thread::yield_now();
+        }
+        assert!(p.import.is_none());
+        assert!(!p.expanded);
+        assert_eq!(p.transport, Transport::Playing);
+        assert_eq!(fake.borrow().request.path, Some("album.wav".into()));
+        assert_eq!(
+            fake.borrow().request.segment.as_ref().unwrap().start,
+            Duration::from_secs(2)
+        );
+        assert_eq!(p.track_duration(), Some(Duration::from_secs(4)));
     }
     #[test]
     fn device_errors_stop_visibly_retry_and_ignore_retired_generations() {
@@ -1899,7 +2016,8 @@ mod tests {
                 id,
                 path: "same.mp3".into(),
                 tags: Default::default(),
-                duration: None
+                duration: None,
+                segment: None
             })),
             64
         );
@@ -1957,7 +2075,7 @@ mod tests {
             ready.send(cancel).unwrap();
             gate.recv_timeout(Duration::from_secs(5)).unwrap();
             import::Result {
-                tracks: vec![("late.mp3".into(), tags::Tags::default(), None)],
+                tracks: vec![("late.mp3".into(), tags::Tags::default(), None, None)],
                 ..Default::default()
             }
         })
@@ -2003,6 +2121,7 @@ mod tests {
                     artist: "Artist".into(),
                     album: "Album".into(),
                 },
+                None,
                 None,
             )],
             ..Default::default()
@@ -2104,6 +2223,7 @@ mod tests {
             path: format!("{id}.mp3").into(),
             tags: Default::default(),
             duration: None,
+            segment: None,
         }));
         p.play_file("two.mp3".into(), &ctx);
         assert_eq!(p.current, Some(1));

@@ -91,6 +91,47 @@ The following older publication and implementation records preserve results as
 recorded at their respective stages. Statements about source-only work, older
 executable versions or no publication apply to those stages, not current status.
 
+## Source follow-up — compact Music Player and CUE playlists
+
+The working tree keeps the player compact when opening music and adds bounded
+CUE import for supported local audio files, including named tracks and INDEX 01
+playback/seek boundaries. UTF-8 and BOM-marked UTF-16 sheets are supported; no
+legacy encoding is guessed. Existing plugin enablement and no-audio behavior
+remain; CUE Enter opening works without enabling automatic ordinary-audio opening.
+These changes are not in published 1.1.21. No dependencies, configuration-format
+changes or version bump were introduced.
+
+Local macOS ARM64 validation passed **1,558 native tests, 16 existing ignores**,
+plus the final **49 focused player tests**, **17 player UI tests**, **7 localization
+tests**, **17 no-audio tests** and **57 Python helper tests**. Strict native
+all-target Clippy, no-default-features, formatting, local documentation links and
+diff checks passed. The locked release was rebuilt and reports **1.1.21**; its
+Unicode/CUE and music terminal harnesses passed **16 tests, 1 existing audible
+fixture ignore**, including compact/expanded views, queue titles/durations,
+resizing and terminal restoration. Decoder/seek tests cover all four supported
+audio formats without an output device; audible CUE playback was not assessed.
+
+Linux and Windows cross-Clippy attempts stopped in dependencies before reaching
+DN: the GNU cross-compiler was missing and Windows C headers (`assert.h`) were
+unavailable. These are blocked checks, not passing platform validation. No Linux
+or Windows runtime or current-change CI result is claimed. No workflow,
+publication, commit or push was performed for this follow-up.
+
+A subsequent CI-compatibility review added portable CRLF/Windows-separator,
+UTF-8 BOM/UTF-16 BE, unsafe-path/record-limit and no-audio CUE association
+regressions. Unified release now includes the audio-enabled `mp3_player`
+integration suite in its existing core gate, guarded by workflow-policy mutations
+under LF/CRLF/mixed endings; the lighter Intel macOS gate remains unchanged.
+This pass passed **51 player unit tests, 17 player UI tests, 18 no-audio tests,
+7 localization tests, 16 workflow-policy tests and 57 helper tests**. Native strict
+Clippy passed for default and all features; no-default-features and the optional
+acoustic/Note Trainer combination without music audio also checked successfully.
+The locked default-feature release was rebuilt, still **1.1.21**. Linux/Windows
+cross-Clippy remained blocked by the missing GNU compiler/Windows C headers above;
+no current-change CI or Linux/Windows runtime success is inferred from local
+checks. The earlier full-native count above was not rerun for this test/CI-only
+addition. No dependency, version or configuration change was made.
+
 ## Historical publication and validation — stable 1.1.20
 
 Directory Navigator **1.1.20 is published** on

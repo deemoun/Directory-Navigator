@@ -612,10 +612,25 @@ fn enter_overrides_mp3_association_and_imports_only_current_file() -> io::Result
     assert!(a.desktop.document_ids(WindowKind::Editor).is_empty());
     support::finish_mp3_import(&mut a)?;
     support::draw(&mut a, 80, 25)?;
+    // The deliberately invalid file may already expose its decoder error in
+    // expanded mode. Otherwise expand explicitly after the import modal closes.
+    let id = a.desktop.active().id;
+    if surface(&mut a, id, 80, 25).bounds.height == 9 {
+        support::modified(&mut a, K::Char('z'), M::ALT);
+    }
+    support::draw(&mut a, 80, 25)?;
     support::click(&mut a, Target::Plugin(MP3_PLAYER, ActionId(12)));
     let b = support::draw(&mut a, 80, 25)?;
-    assert!(text(&b).contains("chosen.MP3"));
-    assert!(!text(&b).contains("marked.mp3"));
+    let rows = a.mouse.regions.iter().filter(|(_, target)| matches!(target,
+        Target::Plugin(plugin, ActionId(row)) if *plugin == MP3_PLAYER && (1000..1064).contains(row)
+    )).collect::<Vec<_>>();
+    assert_eq!(rows.len(), 1, "Enter imports only the current file");
+    let row = rows[0].0;
+    let description = (row.x..row.right())
+        .map(|x| b[(x, row.y)].symbol())
+        .collect::<String>();
+    assert!(description.contains("chosen.MP3"), "{description}");
+    assert!(!description.contains("marked.mp3"));
     support::key(&mut a, K::Esc);
     support::key(&mut a, K::Esc);
     a.config.mp3.play_on_enter = false;
@@ -1013,5 +1028,65 @@ fn repeat_selector_is_owned_cancellable_and_keyboard_mouse_accessible() -> io::R
             assert!(!modes.contains('X'), "{modes}");
         }
     }
+    Ok(())
+}
+
+#[cfg(feature = "audio")]
+#[test]
+fn cue_enter_uses_enabled_player_without_ordinary_music_association() -> io::Result<()> {
+    let f = support::Fixture::new("cue-enter")?;
+    // Malformed input exercises dispatch and diagnostics without opening audio.
+    std::fs::write(f.0.join("album.CUE"), "TRACK 01 AUDIO\nINDEX 01 00:00:00")?;
+    let mut a = f.app()?;
+    a.config.set_plugin_enabled(MP3_PLAYER, true);
+    assert!(!a.config.mp3.play_on_enter);
+    a.panels[0].cursor = a.panels[0]
+        .entries
+        .iter()
+        .position(|e| e.name == "album.CUE")
+        .unwrap();
+    support::draw(&mut a, 80, 25)?;
+    support::key(&mut a, K::Enter);
+    assert_eq!(a.desktop.active().kind, WindowKind::Plugin(MP3_PLAYER));
+    support::finish_mp3_import(&mut a)?;
+    let id = a.desktop.active().id;
+    // A failed sheet exposes its diagnostic rather than silently staying compact.
+    assert_eq!(surface(&mut a, id, 80, 25).bounds.height, 18);
+    assert!(text(&support::draw(&mut a, 80, 25)?).contains("Cannot import CUE sheet"));
+    Ok(())
+}
+
+#[cfg(not(feature = "audio"))]
+#[test]
+fn cue_without_audio_keeps_the_existing_association_instead_of_intercepting_enter() -> io::Result<()>
+{
+    let f = support::Fixture::new("cue-without-audio")?;
+    std::fs::write(
+        f.0.join("album.CUE"),
+        "CUE remains available to the text viewer",
+    )?;
+    std::fs::write(f.0.join("associations.conf"), ".cue=@viewer\n")?;
+    let mut a = f.app()?;
+    a.config.set_plugin_enabled(MP3_PLAYER, true);
+    dn::associations::reload(&mut a);
+    support::wait_until(&mut a, std::time::Duration::from_secs(5), |a| {
+        !a.associations.busy()
+    });
+    a.panels[0].cursor = a.panels[0]
+        .entries
+        .iter()
+        .position(|e| e.name == "album.CUE")
+        .unwrap();
+    support::key(&mut a, K::Enter);
+    support::wait_until(&mut a, std::time::Duration::from_secs(5), |a| {
+        a.desktop
+            .active_viewer()
+            .is_some_and(|v| v.contents.is_some())
+    });
+    assert!(support::text(&mut a, 80, 25)?.contains("CUE remains available"));
+    assert!(a
+        .desktop
+        .document_ids(WindowKind::Plugin(MP3_PLAYER))
+        .is_empty());
     Ok(())
 }

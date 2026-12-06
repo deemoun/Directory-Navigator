@@ -41,7 +41,7 @@ impl Mp3Player {
             if !supports_path(&path) {
                 self.notice = ctx
                     .language
-                    .text("Choose an MP3, FLAC, WAV or Ogg Vorbis file")
+                    .text("Choose an MP3, FLAC, WAV, Ogg Vorbis or CUE file")
                     .into();
             } else if self.picker_play {
                 self.play_file(path, ctx);
