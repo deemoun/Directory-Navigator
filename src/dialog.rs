@@ -10,6 +10,7 @@ pub(crate) const ABOUT_LOGO: [&str; 6] = [
 ];
 pub(crate) const REPOSITORY_URL: &str = "https://github.com/deemoun/Directory-Navigator";
 pub(crate) mod prompt_controller;
+pub mod recovery;
 pub struct Dialog {
     pub title: &'static str,
     pub message: String,

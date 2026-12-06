@@ -211,7 +211,8 @@ impl Entry {
                 self.error_kind,
                 cancelled,
                 self.started.is_some(),
-            );
+            )
+            .text("Deleted items", &self.progress.files.to_string());
         }
         if let Some(destination) = &self.remote_destination {
             return Some(

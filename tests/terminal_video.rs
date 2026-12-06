@@ -27,35 +27,63 @@ fn click(
 }
 #[test]
 fn video_settings_cancel_picker_resize_and_terminal_restoration() -> io::Result<()> {
-    let mut s =
-        Session::with_preferences("video-settings", "[plugins]\nenabled=['video_merge']\n")?;
-    s.wait("manager ready", |s| {
-        s.command_prompt_active() && s.text().contains("item-000.")
-    })?;
-    s.send(b"\x1bu", "Utilities menu", |s| {
-        s.text().contains("Video Merge")
-    })?;
-    click(&mut s, "Video Merge", "video window", |s| {
-        s.text().contains("Output MP4")
-    })?;
-    click(&mut s, "Settings", "basic settings", |s| {
-        s.text().contains("Match source resolution")
-    })?;
-    click(&mut s, "Advanced", "advanced settings", |s| {
-        s.text().contains("FFmpeg path")
-    })?;
-    s.send(b"\x1b", "settings cancelled", |s| {
-        s.text().contains("Output MP4") && !s.text().contains("FFmpeg path")
-    })?;
-    click(&mut s, "Add file", "native file picker", |s| {
-        s.text().contains("Open file")
-    })?;
-    s.send(b"\x1b", "picker cancelled", |s| {
-        s.text().contains("Output MP4")
-    })?;
-    s.resize(100, 32)?;
-    s.send(b"\x1b", "video closed", |s| s.command_prompt_active())?;
-    s.finish()
+    for (label, quality, h265) in [
+        (
+            "Compress MP4 — software H.264",
+            "Default CRF: MP4 compression 23",
+            false,
+        ),
+        (
+            "Compress MP4 — software H.265",
+            "Default CRF: MP4 H.265 compression 28",
+            true,
+        ),
+    ] {
+        let mut s =
+            Session::with_preferences("video-settings", "[plugins]\nenabled=['video_merge']\n")?;
+        s.wait("manager ready", |s| {
+            s.command_prompt_active() && s.text().contains("item-000.")
+        })?;
+        s.send(b"\x1bu", "Utilities menu", |s| {
+            s.text().contains("Video Merge")
+        })?;
+        click(&mut s, "Video Merge", "video window", |s| {
+            s.text().contains("Output MP4")
+        })?;
+        click(&mut s, "Settings", "basic settings", |s| {
+            s.text().contains("Match source resolution")
+        })?;
+        click(&mut s, "Processing:", "processing choices", |s| {
+            s.text().contains("Automatic — recommended") && s.text().contains("Select")
+        })?;
+        s.send(b"\x1b[F", "MP4 compression choice", |s| {
+            s.text().contains(label)
+        })?;
+        if !h265 {
+            s.send(b"\x1b[A", "H.264 compression choice", |s| {
+                s.text().contains(label)
+            })?;
+        }
+        s.send(b"\r", "select MP4 compression", |s| {
+            s.text().contains(&format!("Processing: {label}"))
+        })?;
+        click(&mut s, "Advanced", "advanced settings", |s| {
+            s.text().contains("FFmpeg path") && s.text().contains(quality)
+        })?;
+        s.send(b"\x1b", "settings cancelled", |s| {
+            s.text().contains("Output MP4") && !s.text().contains("FFmpeg path")
+        })?;
+        click(&mut s, "Add file", "native file picker", |s| {
+            s.text().contains("Open file")
+        })?;
+        s.send(b"\x1b", "picker cancelled", |s| {
+            s.text().contains("Output MP4")
+        })?;
+        s.resize(100, 32)?;
+        s.send(b"\x1b", "video closed", |s| s.command_prompt_active())?;
+        s.finish()?;
+    }
+    Ok(())
 }
 
 #[test]

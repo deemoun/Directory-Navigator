@@ -303,6 +303,12 @@ waiting jobs without retrying failures.
 
 ## Settings and file handling
 
+Deletion errors offer **Open containing folder** and **Copy details**, show the
+recorded deleted count and never retry deletion automatically. Settings-save errors
+provide **Retry saving** through the normal conflict/lock checks, retaining current
+preferences; Close remains the default. Transfer details explicitly distinguish a
+published destination with unconfirmed durability from unpublished output.
+
 Preferences load automatically and save on normal exit. **Options → Save desktop**
 saves immediately; **Options → Configuration → System Setup** controls saving on exit.
 
@@ -775,6 +781,13 @@ stream copy retains HDR. The conversion is shown as a notice, without blocking.
 Existing outputs require confirmation; failed clips stop the job. Optional timeline CSV
 contains names and times, not GPS or full paths. No persistent conversion cache.
 See the [guide](docs/USER_GUIDE.md#video-merge).
+
+**Compress a video to MP4:** add one file (or a merge list), open **Settings → Processing → Compress MP4 — software H.264**, then **Analyze → Start**. This forces re-encoding with CRF 23 by default and keeps source size/FPS unless changed. **Advanced** adjusts CRF: lower values mean higher quality and usually larger output. MP4 is the container; this preset uses software H.264. Already compressed sources may produce larger files, so size reduction is not guaranteed. Existing output replacement still requires confirmation.
+
+For a smaller-file alternative, choose **Compress MP4 — software H.265** (CRF 28
+by default). It is usually more efficient at comparable visual quality, but
+software encoding is slower and playback needs HEVC support. H.264 remains the
+compatibility choice. CRF numbers are codec-specific, not identical quality levels.
 
 Automatic processing prefers verified hardware when conversion is needed. Settings
 has a readable Processing list, Match source controls and an Advanced page. Live

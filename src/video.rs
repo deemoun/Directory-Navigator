@@ -13,6 +13,7 @@ use std::{
 };
 mod color;
 mod engine;
+pub(crate) use engine::capabilities::Encoder;
 pub(crate) fn encoder_name(name: &str) -> &'static str {
     engine::encoder_name(name)
 }
@@ -30,6 +31,20 @@ pub(crate) enum Codec {
     Auto,
     H264,
     H265,
+    CompressMp4,
+    CompressMp4H265,
+}
+impl Codec {
+    pub(crate) fn compression_encoder(self) -> Option<&'static str> {
+        match self {
+            Self::CompressMp4 => Some("libx264"),
+            Self::CompressMp4H265 => Some("libx265"),
+            _ => None,
+        }
+    }
+    pub(crate) fn is_hevc(self) -> bool {
+        matches!(self, Self::H265 | Self::CompressMp4H265)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -59,6 +74,18 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub(crate) fn crf(&self, encoder: &str) -> u8 {
+        self.quality
+            .unwrap_or(if self.codec == Codec::CompressMp4H265 {
+                28
+            } else if self.codec == Codec::CompressMp4 {
+                23
+            } else if encoder == "libx265" {
+                20
+            } else {
+                18
+            })
+    }
     pub(crate) fn validate(&self) -> io::Result<()> {
         if self.width.is_some() != self.height.is_some()
             || self
@@ -84,8 +111,10 @@ impl Settings {
         {
             return Err(io::Error::other("Invalid video settings: use even dimensions 2–16384, a positive FPS up to 1000, CRF 0–51 and bitrate 100–500000 kbps"));
         }
-        if !self.hardware.is_empty()
-            && ((self.codec == Codec::H265) != self.hardware.starts_with("hevc"))
+        if self.codec.compression_encoder().is_some() && !self.hardware.is_empty() {
+            return Err(io::Error::other("MP4 compression uses software encoding; choose a hardware processing option separately"));
+        }
+        if !self.hardware.is_empty() && (self.codec.is_hevc() != self.hardware.starts_with("hevc"))
         {
             return Err(io::Error::other(
                 "Hardware encoder does not match the selected codec",
@@ -113,7 +142,7 @@ pub(crate) struct Snapshot {
     pub summary: String,
     pub encoders: Vec<String>,
     pub conflict: Option<crate::operations::conflict::Conflict>,
-    pub capabilities: Vec<engine::capabilities::Encoder>,
+    pub capabilities: Vec<Encoder>,
     pub checking: bool,
     pub discovery_error: String,
     pub timing: Option<Timing>,
@@ -481,10 +510,7 @@ pub(crate) fn poll(app: &mut App) -> bool {
                     } else if plan.encoder.starts_with("lib") {
                         format!(
                             " · CRF {} {}",
-                            plan.request
-                                .settings
-                                .quality
-                                .unwrap_or(if plan.encoder == "libx265" { 20 } else { 18 }),
+                            plan.request.settings.crf(&plan.encoder),
                             plan.request.settings.preset
                         )
                     } else {
@@ -512,6 +538,10 @@ pub(crate) fn poll(app: &mut App) -> bool {
                         "{} · {}×{} · {} fps{quality}\n{} · {} {} · {} {}{size}{hdr}",
                         app.config.language.text(if plan.copy {
                             "Stream copy: no re-encoding"
+                        } else if plan.request.settings.codec == Codec::CompressMp4H265 {
+                            "Compress MP4 (H.265)"
+                        } else if plan.request.settings.codec == Codec::CompressMp4 {
+                            "Compress MP4 (H.264)"
                         } else {
                             engine::encoder_name(&plan.encoder)
                         }),

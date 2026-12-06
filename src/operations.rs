@@ -54,6 +54,33 @@ fn copy_step<T>(result: io::Result<T>, step: &'static str, path: &Path) -> io::R
     })
 }
 
+fn finish_publication(
+    result: io::Result<bool>,
+    target: &Path,
+    progress: &mut Progress,
+    notify: &mut impl FnMut(&Progress),
+) -> io::Result<bool> {
+    let published = result.as_ref().is_err_and(compatible::published_warning);
+    if published {
+        progress.files += 1;
+        progress.detail(
+            target.to_path_buf(),
+            "Destination published; directory durability is unconfirmed. This source was retained."
+                .into(),
+        );
+        notify(progress);
+    }
+    copy_step(
+        result,
+        if published {
+            "Destination published; directory synchronization failed"
+        } else {
+            "Publishing completed copy"
+        },
+        target,
+    )
+}
+
 fn copy_bytes(
     input: &mut impl Read,
     output: &mut impl Write,
@@ -167,6 +194,21 @@ pub struct OperationFailure {
     pub progress: Box<Progress>,
     pub message: String,
 }
+impl OperationFailure {
+    pub(crate) fn from_error(error: io::Error, mut progress: Progress) -> Self {
+        if let Some(step) = error
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<CopyStepError>())
+        {
+            progress.path = step.path.clone();
+        }
+        Self {
+            kind: error.kind(),
+            progress: Box::new(progress),
+            message: error.to_string(),
+        }
+    }
+}
 impl std::fmt::Display for OperationFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::error_report::{Outcome, Report};
@@ -261,11 +303,7 @@ impl Job {
                     prepared.as_ref(),
                     &mut conflict::no_prompt,
                 )
-                .map_err(|error| OperationFailure {
-                    kind: error.kind(),
-                    progress: Box::new(latest),
-                    message: error.to_string(),
-                });
+                .map_err(|error| OperationFailure::from_error(error, latest));
                 let _ = sender.send(Event::Done(result));
             })?;
         Ok(Self {
@@ -1040,37 +1078,34 @@ fn run_with_capabilities(
                         "Source changed during verification; original retained",
                     ));
                 }
-                match &mut destination {
-                    compatible::Destination::Direct(output) => {
-                        copy_step(output.commit(), "Completing verified copy", &target)?;
-                    }
+                check(cancel)?;
+                let publication = match &mut destination {
+                    compatible::Destination::Direct(output) => output.commit().map(|_| false),
                     compatible::Destination::Staged(staged) => {
-                        let fallback = copy_step(
-                            conflict::publish(
-                                staged,
-                                &target,
-                                approved.as_ref(),
-                                capability,
-                                cancel,
-                                |written, phase| {
-                                    guards.verify_parent(&source)?;
-                                    guards.verify_parent(&target)?;
-                                    if written > 0 || progress.phase != phase {
-                                        // Staging already counted this source payload.
-                                        // Retrying publication must not inflate transfer speed.
-                                        progress.phase = phase;
-                                        notify(&progress);
-                                    }
-                                    Ok(())
-                                },
-                            ),
-                            "Publishing completed copy",
+                        conflict::publish(
+                            staged,
                             &target,
-                        )?;
-                        if fallback {
-                            capabilities.learned_compatibility(&target);
-                        }
+                            approved.as_ref(),
+                            capability,
+                            cancel,
+                            |written, phase| {
+                                guards.verify_parent(&source)?;
+                                guards.verify_parent(&target)?;
+                                if written > 0 || progress.phase != phase {
+                                    // Staging already counted this source payload.
+                                    // Retrying publication must not inflate transfer speed.
+                                    progress.phase = phase;
+                                    notify(&progress);
+                                }
+                                Ok(())
+                            },
+                        )
                     }
+                };
+                let fallback =
+                    finish_publication(publication, &target, &mut progress, &mut notify)?;
+                if fallback {
+                    capabilities.learned_compatibility(&target);
                 }
             } else {
                 return Err(io::Error::other(format!(

@@ -86,6 +86,92 @@ launcher or exhaustive interactive runtime testing.
   `pin-project-lite 0.2.17`; the lockfile was preserved and verification succeeded.
   Publication was then verified independently through the public registry API.
 
+## Source-only follow-up — everyday recovery after 1.1.20
+
+The working tree adds recovery actions without changing DN/configuration versions
+or dependencies. These additions are not in the published 1.1.20 crate:
+
+- Permanent-deletion errors show the recorded deleted-item count and offer
+  **Open containing folder** and **Copy details**. Native parent paths come from
+  typed operation context, never displayed strings. Opening uses normal panel
+  navigation and leaves the opposite pane unchanged; copying uses the OS/internal
+  clipboard bridge and keeps the message open. Neither action repeats deletion.
+- Settings-save errors offer **Retry saving**, with Close still the default.
+  Explicit retries retain preferences and reuse normal locking/external-change
+  checks. Repeated failures replace the owned error rather than stacking it;
+  successful retries do not resume a previously cancelled quit.
+- Transfer regressions cover injected source disconnects, disk/write failures,
+  staged/direct cleanup, verification cancellation and cancellation immediately
+  before publication, including the compatibility fallback's final commit.
+  Post-publication directory-sync failures record the published destination,
+  unconfirmed durability and retained source, without pretending nothing arrived
+  or allowing Move source cleanup. Completed earlier items remain; no replay or
+  restart/resume feature is introduced.
+
+Controls use shared bounds, palettes and keyboard/mouse dispatch at 80×25 in
+EN/RU. Actions are tied to their live modal IDs; stale actions cannot save, copy
+or navigate a replacement dialog. Layout/painting performs no filesystem work.
+Physical disconnect/power-loss tests and current-change Linux/Windows runtime
+coverage remain separate from injected failures and earlier release CI.
+
+Local validation: the full native run passed **1,547 tests, 15 existing
+ignores**. The final compatibility-fallback cancellation regression was added
+and fixed afterward; the affected operations suite then passed **39 tests
+(1 existing ignore)**, plus the stale-message-action regression. Final focused
+error/operation/transfer suites, strict native all-target Clippy and
+no-default-features checks passed. Intel macOS all-target Clippy passed during
+this work. The unchanged-version release was rebuilt with `--locked` and reported
+1.1.20; its deletion-action and EN/RU settings-retry terminal scenarios passed
+with restoration after exit. Helper/policy checks passed **57 Python tests and
+16 standalone workflow-policy tests**. Formatting, local links and diff checks
+passed. Local Linux x86-64 and Windows all-target Clippy attempts stopped before
+DN at missing `x86_64-linux-gnu-gcc` and `ml64.exe`; these are blocked checks, not
+successful current-change platform CI. No workflow or publication was performed.
+
+### Source-only Video Merge MP4 compression
+
+A follow-up adds **Compress MP4 — software H.265**, with CRF 28 by default and
+Advanced quality overrides. H.264 stays the compatibility choice at CRF 23.
+Both explicitly re-encode while keeping requested source size/FPS; H.265 requires
+libx265 and HEVC playback support, is slower in software, and never silently falls
+back to another encoder. CRF values are codec-specific. No configuration fields,
+dependencies or versions change.
+
+H.265 follow-up validation passed the focused library, draft/capability, EN/RU UI
+and localization suites, native/Intel strict Clippy and no-default-features.
+The private real-FFmpeg fixture produced 33,603 bytes with H.264 and 25,771 with
+H.265 from the same 227,118-byte source, preserving 320×180, 30000/1001 FPS and
+source content; HEVC output used `hvc1`. These are fixture-specific measurements.
+The rebuilt-release terminal suite passed 12 tests (1 existing fixture ignore),
+exercising both compression selections and terminal restoration. The 57 helper
+and 16 workflow-policy tests passed. Linux/Windows full cross-checks remained
+blocked by missing GNU compiler/Windows assembler tools; no current-change CI or
+non-Mac runtime is claimed. Release remains 1.1.20, with no publication.
+
+The Processing selector adds **Compress MP4 — software H.264** for one clip or a
+merge list. The explicit preset forces libx264 re-encoding at CRF 23 by default;
+source size and exact FPS remain unchanged unless edited, and Advanced can override
+quality. Ordinary Automatic stream-copy/hardware behavior stays unchanged.
+Selection survives asynchronous capability refresh; unavailable libx264 is reported.
+This is lossy encoding, with no guarantee of a smaller file for already compressed
+sources. Existing source identity, cancellation, HDR conversion, staging and
+replacement safeguards remain. No dependency, configuration or version change is
+introduced, and this follow-up is not in the published 1.1.20 crate.
+
+Focused validation passed 15 Video Merge library tests (5 opt-in/process-fixture
+ignores), the compression draft/capability regression, 8 plugin UI tests and 7
+localization tests. A separately invoked real FFmpeg/libx264 test compressed a
+private lossless fixture from 227,118 to 33,603 bytes, retained 320×180 and
+30000/1001 FPS, and verified unchanged source content. This is fixture-specific
+size evidence, not a guarantee for user media. The rebuilt-release terminal suite
+passed 12 tests (1 existing fixture ignore), including compression selection and
+terminal restoration. Native/Intel strict all-target Clippy, no-default-features,
+57 helper tests, 16 workflow-policy tests, formatting and diff checks passed.
+Full Linux/Windows cross-Clippy attempts remain blocked by missing GNU compiler
+and Windows assembler tools; no current-change CI or non-Mac runtime is claimed.
+The normal locked release still reports 1.1.20; prior uncommitted recovery work is
+preserved. No publication, version bump or dependency change was made.
+
 ## Historical implementation and release evidence
 
 The sections below preserve earlier versions, test counts, blocked local checks

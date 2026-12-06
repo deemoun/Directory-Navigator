@@ -701,6 +701,11 @@ fn assemble(
 ) -> io::Result<Plan> {
     let first = clips.first().ok_or_else(|| error("No unique clips"))?;
     let settings = &request.settings;
+    if let Some(encoder) = settings.codec.compression_encoder() {
+        if !encoders.iter().any(|e| e == encoder) {
+            return Err(error(format!("MP4 compression requires FFmpeg with {encoder}. Choose another Processing option or install a suitable FFmpeg build.")));
+        }
+    }
     let copy = settings.codec == Codec::Auto
         && settings.width.is_none()
         && settings.fps.is_empty()
@@ -741,7 +746,7 @@ fn assemble(
             .find(|e| !e.starts_with("lib") && e.starts_with("h264"))
             .cloned()
             .unwrap_or_else(|| "libx264".into())
-    } else if settings.codec == Codec::H265 {
+    } else if settings.codec.is_hevc() {
         "libx265".into()
     } else {
         "libx264".into()
@@ -896,11 +901,7 @@ fn clip_args(
             a.extend(args(&["-allow_sw", "0", "-require_sw", "0"]));
         }
         if plan.encoder.starts_with("lib") {
-            let quality = request
-                .settings
-                .quality
-                .unwrap_or(if plan.encoder == "libx265" { 20 } else { 18 })
-                .to_string();
+            let quality = request.settings.crf(&plan.encoder).to_string();
             a.extend(args(&[
                 "-crf",
                 &quality,
@@ -1398,7 +1399,11 @@ mod tests {
         assert!(!plan.copy);
         assert_eq!(plan.fps, "30000/1001");
         assert_eq!((plan.width, plan.height), (160, 90));
-        let hardware = vec!["libx264".into(), "h264_videotoolbox".into()];
+        let hardware = vec![
+            "libx264".into(),
+            "libx265".into(),
+            "h264_videotoolbox".into(),
+        ];
         let automatic = assemble(
             request(&w),
             vec![first.clone(), second.clone()],
@@ -1417,6 +1422,41 @@ mod tests {
             )?
             .copy
         );
+        for (codec, encoder, default_crf) in [
+            (Codec::CompressMp4, "libx264", 23),
+            (Codec::CompressMp4H265, "libx265", 28),
+        ] {
+            for count in [1, 2] {
+                let mut compressed = request(&w);
+                compressed.settings.codec = codec;
+                let compression = assemble(
+                    compressed.clone(),
+                    vec![first.clone(); count],
+                    0,
+                    hardware.clone(),
+                    tools.clone(),
+                )?;
+                assert!(!compression.copy);
+                assert_eq!(compression.encoder, encoder);
+                assert_eq!(
+                    compression.request.settings.crf(&compression.encoder),
+                    default_crf
+                );
+                assert_eq!((compression.width, compression.height), (160, 90));
+                assert_eq!(compression.fps, "30000/1001");
+                compressed.settings.quality = Some(26);
+                assert_eq!(
+                    build(compressed.clone(), vec![first.clone()])?
+                        .request
+                        .settings
+                        .crf(encoder),
+                    26
+                );
+                assert!(
+                    assemble(compressed, vec![first.clone()], 0, vec![], tools.clone()).is_err()
+                );
+            }
+        }
         let mut software = request(&w);
         software.settings.codec = Codec::H264;
         assert_eq!(
@@ -1445,6 +1485,67 @@ mod tests {
         let rounded = build(r.clone(), vec![odd])?;
         assert_eq!((rounded.width, rounded.height), (160, 90));
         assert!(!build(r, vec![first])?.copy);
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires installed FFmpeg/FFprobe with libx264/libx265; private generated media only"]
+    fn real_ffmpeg_mp4_compression_preserves_one_clip_and_reduces_lossless_fixture(
+    ) -> io::Result<()> {
+        let w = Work::new(&std::env::temp_dir())?;
+        let cancel = AtomicBool::new(false);
+        let ffmpeg = tool("", "ffmpeg")?;
+        let source = w.path.join("source Ёжик.mp4");
+        let mut a = args(&[
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:r=30000/1001:d=1",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "0",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-y",
+        ]);
+        a.push(source.as_os_str().into());
+        run(&ffmpeg, &a, &w, &cancel, false, &mut |_| {})?;
+        let before = hash(&source, &cancel)?.0;
+        for (codec, encoder, expected, crf) in [
+            (Codec::CompressMp4, "libx264", "h264", 23),
+            (Codec::CompressMp4H265, "libx265", "hevc", 28),
+        ] {
+            let mut r = request(&w);
+            r.sources = vec![source.clone()];
+            r.settings.codec = codec;
+            r.output = w.path.join(format!("compressed-{expected}.mp4"));
+            r.settings.audio = false;
+            let plan = prepare(r, Default::default(), &cancel, &mut |_| {})?;
+            assert!(!plan.copy);
+            assert_eq!(plan.encoder, encoder);
+            assert_eq!(plan.request.settings.crf(encoder), crf);
+            execute(&plan, &cancel, &Default::default(), &mut |_| {})?;
+            let info = probe(&plan.request.output, &plan.tools.1, &w, &cancel)?;
+            let stream = video(&info)?;
+            assert_eq!(stream["codec_name"], expected);
+            if expected == "hevc" {
+                assert_eq!(stream["codec_tag_string"], "hvc1");
+            }
+            assert_eq!(display_size(stream), (320, 180));
+            assert_eq!(frame_rate(stream), "30000/1001");
+            assert!((number(&info["format"], "duration").unwrap() - 1.001).abs() < 0.1);
+            assert_eq!(hash(&source, &cancel)?.0, before);
+            let input_bytes = fs::metadata(&source)?.len();
+            let output_bytes = fs::metadata(&plan.request.output)?.len();
+            eprintln!("Private lossless fixture compressed ({expected}): {input_bytes} -> {output_bytes} bytes");
+            assert!(output_bytes < input_bytes);
+        }
         Ok(())
     }
     #[test]

@@ -2716,10 +2716,18 @@ fn permanent_delete_permission_failure_retains_files_and_restores_terminal() -> 
         })?;
         s.resize(100, 32)?;
         s.resize(80, 25)?;
-        s.send(
-            b"\x1b",
-            "dismiss deletion failure",
-            Session::command_prompt_active,
+        nearby_click(&mut s, "Copy details", "copy deletion details", |s| {
+            s.text().contains("Permanent deletion did not finish.")
+        })?;
+        s.wait("deletion folder navigation ready", |s| {
+            fs::read_to_string(s.root.join("settings/dn/diagnostics.txt"))
+                .is_ok_and(|state| state.contains("panels_loading=[false, false]"))
+        })?;
+        nearby_click(
+            &mut s,
+            "Open containing folder",
+            "open blocked file parent",
+            |s| s.command_prompt_active() && s.text().contains("keep.txt"),
         )?;
         Ok(())
     })();
@@ -2727,4 +2735,34 @@ fn permanent_delete_permission_failure_retains_files_and_restores_terminal() -> 
     result?;
     assert_eq!(fs::read(blocked.join("keep.txt"))?, b"retained");
     s.finish()
+}
+
+#[test]
+fn settings_retry_from_owned_error_saves_and_restores_terminal() -> io::Result<()> {
+    use dn::localization::Language;
+    for language in [Language::English, Language::Russian] {
+        let preferences = format!("[regional]\nlanguage='{}'\n", language.key());
+        let mut s = Session::with_preferences("settings-retry", &preferences)?;
+        s.wait("manager ready", |s| {
+            s.manager_document_ready() && s.command_prompt_active()
+        })?;
+        let path = s.root.join("settings/dn/config.conf");
+        let lock = path.with_file_name("config.conf.lock");
+        fs::write(&lock, b"private lock fixture")?;
+        s.send(b"\x1bos", "locked settings error", |s| {
+            s.text().contains(language.text("Cannot save settings."))
+        })?;
+        s.resize(100, 32)?;
+        s.resize(80, 25)?;
+        fs::remove_file(lock)?;
+        nearby_click(
+            &mut s,
+            language.text("Retry saving"),
+            "retry settings save",
+            Session::command_prompt_active,
+        )?;
+        assert!(fs::metadata(&path)?.is_file());
+        s.finish()?;
+    }
+    Ok(())
 }

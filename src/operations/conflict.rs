@@ -252,13 +252,14 @@ pub(super) fn publish(
     cancel: &AtomicBool,
     progress: impl FnMut(u64, Phase) -> io::Result<()>,
 ) -> io::Result<bool> {
+    check(cancel)?;
     if let Some(original) = approved {
         if !crate::platform_fs::owns_file(stage.path(), &stage.file) {
             return Err(io::Error::other("Temporary output was replaced"));
         }
         original.verify(target)?;
         fs::rename(stage.path(), target)?;
-        crate::platform_fs::sync_parent(target).map(|_| false)
+        super::compatible::parent_synced(crate::platform_fs::sync_parent(target)).map(|_| false)
     } else {
         super::compatible::publish(stage, target, capability, cancel, progress)
     }

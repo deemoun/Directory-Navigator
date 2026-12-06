@@ -18,6 +18,12 @@ impl std::error::Error for PublishedWarning {
     }
 }
 
+pub(super) fn parent_synced(result: io::Result<()>) -> io::Result<()> {
+    result.map_err(|e| io::Error::new(e.kind(), PublishedWarning(e)))
+}
+pub(super) fn published_warning(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<PublishedWarning>())
+}
 pub(super) fn publish(
     stage: &crate::publication::StagedFile,
     target: &Path,
@@ -43,11 +49,12 @@ fn publish_using(
     progress: impl FnMut(u64, Phase) -> io::Result<()>,
     atomic: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<bool> {
+    check(cancel)?;
     match atomic() {
         Err(error) if unavailable(&error) => {
             copy_exclusive(stage, target, cancel, progress).map(|_| true)
         }
-        Ok(()) => crate::platform_fs::sync_parent(target).map(|_| false),
+        Ok(()) => parent_synced(crate::platform_fs::sync_parent(target)).map(|_| false),
         Err(error) => Err(error),
     }
 }
@@ -85,7 +92,7 @@ impl Output {
             return Err(io::Error::other("Copy output changed during publication"));
         }
         self.committed = true;
-        sync_parent(&self.path).map_err(|e| io::Error::new(e.kind(), PublishedWarning(e)))
+        parent_synced(sync_parent(&self.path))
     }
 }
 pub(super) enum Destination {
@@ -165,6 +172,7 @@ fn copy_exclusive(
     if !crate::platform_fs::owns_file(target, &output.file) {
         return Err(io::Error::other("Copy output changed during publication"));
     }
+    check(cancel)?;
     output.commit()
 }
 
@@ -204,6 +212,33 @@ mod tests {
             io::ErrorKind::Unsupported,
             "exclusive publication unsupported",
         ))
+    }
+    #[test]
+    fn cancellation_after_fallback_verification_prevents_commit() -> io::Result<()> {
+        let t = Fixture::new()?;
+        let (stage, target) = t.stage(b"verified payload")?;
+        let cancel = AtomicBool::new(false);
+        let mut verification_notifications = 0;
+        let result = publish_using(
+            &stage,
+            &target,
+            &cancel,
+            |_, phase| {
+                if phase == Phase::Verifying {
+                    verification_notifications += 1;
+                    if verification_notifications == 2 {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+                Ok(())
+            },
+            unsupported,
+        );
+        assert_eq!(verification_notifications, 2);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(!target.exists());
+        assert!(stage.path().exists());
+        Ok(())
     }
     #[test]
     fn unsupported_publication_copies_and_verifies_empty_and_multi_chunk_files() -> io::Result<()> {
@@ -417,3 +452,57 @@ mod tests {
 #[cfg(test)]
 #[path = "compatible_bench.rs"]
 mod benchmarks;
+
+#[cfg(test)]
+mod interruption_tests {
+    use super::*;
+    #[test]
+    fn cancellation_immediately_before_publication_preserves_new_and_existing_targets(
+    ) -> io::Result<()> {
+        for replacing in [false, true] {
+            let base = std::env::temp_dir().join(format!(
+                "dn-publication-cancel-{}-{replacing}",
+                std::process::id()
+            ));
+            fs::create_dir(&base)?;
+            struct Temp(PathBuf);
+            impl Drop for Temp {
+                fn drop(&mut self) {
+                    let _ = fs::remove_dir_all(&self.0);
+                }
+            }
+            let temp = Temp(base);
+            let target = temp.0.join("target");
+            let approved = if replacing {
+                fs::write(&target, b"old")?;
+                Some(conflict::Approved::capture(
+                    &target,
+                    fs::symlink_metadata(&target)?,
+                )?)
+            } else {
+                None
+            };
+            {
+                let mut stage = crate::publication::StagedFile::create(&target)?;
+                stage.file.write_all(b"new")?;
+                let error = conflict::publish(
+                    &stage,
+                    &target,
+                    approved.as_ref(),
+                    capabilities::Capability::Unknown,
+                    &AtomicBool::new(true),
+                    |_, _| Ok(()),
+                )
+                .unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+            }
+            if replacing {
+                assert_eq!(fs::read(&target)?, b"old");
+            } else {
+                assert!(!target.exists());
+            }
+            assert_eq!(fs::read_dir(&temp.0)?.count(), usize::from(replacing));
+        }
+        Ok(())
+    }
+}

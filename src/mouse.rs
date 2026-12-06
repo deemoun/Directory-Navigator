@@ -52,6 +52,7 @@ pub enum Target {
     Scrollbar(usize, crate::panel_layout::ScrollAction),
     Entry(usize, usize),
     CloseDialog,
+    MessageRecovery(crate::modals::ModalId, crate::dialog::recovery::Action),
     AboutRepository,
     AboutRelease,
     SubmitPrompt,
@@ -343,7 +344,12 @@ fn handle_mouse(app: &mut App, event: MouseEvent) {
                 crate::dialog::open_repository(app)
             }
             MouseEventKind::Down(MouseButton::Left) if target == Some(Target::CloseDialog) => {
-                crate::dialog::message_key(app, crossterm::event::KeyCode::Enter)
+                app.pop_dialog();
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(Target::MessageRecovery(id, action)) = target {
+                    crate::dialog::recovery::action(app, id, action);
+                }
             }
             MouseEventKind::ScrollUp => {
                 app.set_message_offset(app.message_offset().saturating_sub(3))

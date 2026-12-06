@@ -218,11 +218,7 @@ impl Job {
                         total.filter(|t| progress.bytes <= *t && progress.skipped == 0);
                     Ok(progress)
                 })()
-                .map_err(|e| OperationFailure {
-                    kind: e.kind(),
-                    progress: Box::new(latest.clone()),
-                    message: e.to_string(),
-                });
+                .map_err(|e| OperationFailure::from_error(e, latest.clone()));
                 let _ = sender.send(Event::Done(result));
             })?;
         Ok(Self {

@@ -330,8 +330,7 @@ pub fn prepare_window(
         );
     }
     let message = if area.width >= 80 && area.height >= 25 {
-        app.last_dialog()
-            .map(|d| dialog_layout(area, d, app.config.language))
+        app_message_layout(app, area)
     } else {
         None
     };
@@ -397,6 +396,18 @@ pub struct MessageLayout {
     pub visible: usize,
     pub maximum: usize,
 }
+pub(crate) fn app_message_layout(app: &App, area: Rect) -> Option<MessageLayout> {
+    let dialog = app.last_dialog()?;
+    Some(if crate::dialog::recovery::context(app).is_some() {
+        recovery_message_layout(
+            area,
+            app.config.language.text(dialog.title),
+            &app.config.language.message(&dialog.message),
+        )
+    } else {
+        dialog_layout(area, dialog, app.config.language)
+    })
+}
 pub(crate) fn dialog_layout(
     area: Rect,
     dialog: &crate::dialog::Dialog,
@@ -439,6 +450,12 @@ pub(crate) fn dialog_layout(
     }
 }
 pub fn message_layout(area: Rect, title: &str, text: &str) -> MessageLayout {
+    message_layout_minimum(area, title, text, 36)
+}
+fn recovery_message_layout(area: Rect, title: &str, text: &str) -> MessageLayout {
+    message_layout_minimum(area, title, text, 76)
+}
+fn message_layout_minimum(area: Rect, title: &str, text: &str, minimum: usize) -> MessageLayout {
     use crate::presentation::text::Span;
     let text = text
         .lines()
@@ -452,7 +469,7 @@ pub fn message_layout(area: Rect, title: &str, text: &str) -> MessageLayout {
         .unwrap_or(0)
         + 6)
     .max(Span::raw(title).width() + 6)
-    .clamp(36, 76)
+    .clamp(minimum, 76)
     .min(usize::from(area.width)) as u16;
     let lines = wrap(&text, width.saturating_sub(4));
     // Reserve the native button's shadow row inside the desktop, above its bar.

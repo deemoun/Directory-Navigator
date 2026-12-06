@@ -88,6 +88,7 @@ fn set_focus(app: &mut App, scope: Focus, next: usize) {
             app.transfers.conflict_focus = next
         }
         Focus::Message if crate::transfers::quit_dialog(app) => app.transfers.quit_focus = next,
+        Focus::Message => app.modals.set_message_button(app.desktop.target(), next),
         Focus::Settings => {
             if let Some(m) = app.modals.settings_mut() {
                 m.cursor = next;
@@ -180,6 +181,9 @@ pub(crate) fn tool_action(app: &mut App, target: Target) {
         Some(Target::Archive(a)) => crate::archive::dialogs::action(app, a),
         Some(Target::Transfer(a)) => crate::transfers::action(app, a),
         Some(Target::Recovery(a)) => crate::editor::recovery::action(app, a),
+        Some(Target::MessageRecovery(id, action)) => {
+            crate::dialog::recovery::action(app, id, action)
+        }
         Some(Target::CloseDialog) => {
             app.pop_dialog();
         }

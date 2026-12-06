@@ -474,8 +474,7 @@ pub(crate) fn remaining_spec(
     match focus {
         Focus::Plugin => crate::plugins::host::controls(app, area),
         Focus::Message if app.native_help().is_none() => {
-            let d = app.last_dialog()?;
-            let m = crate::layout::dialog_layout(area, d, app.config.language);
+            let m = crate::layout::app_message_layout(app, area)?;
             overlays::message_spec(app, &m)
         }
         Focus::Job => overlays::job_spec(app, area),

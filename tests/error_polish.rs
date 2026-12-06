@@ -221,3 +221,101 @@ fn settings_conflict_and_lock_explain_recovery_without_discarding_preferences() 
     }
     Ok(())
 }
+
+#[test]
+fn settings_retry_keeps_preferences_and_conflicts_and_replaces_only_its_error() -> io::Result<()> {
+    use crossterm::event::KeyCode;
+    use dn::{dialog::recovery::Action, mouse::Target};
+    for language in [Language::English, Language::Russian] {
+        let f = support::Fixture::new("settings-retry")?;
+        let mut app = f.app()?;
+        app.config.language = language;
+        app.save_config();
+        let path = f.0.join("config.conf");
+        let lock = path.with_file_name("config.conf.lock");
+        app.config.show_clock = false;
+        fs::write(&lock, b"private fixture lock")?;
+        app.config.save_on_exit = true;
+        assert!(!app.save_settings_on_exit());
+        let id = app.modal_top().unwrap().id;
+        for (w, h) in [(80, 25), (132, 40), (80, 25)] {
+            let frame = support::draw(&mut app, w, h)?;
+            assert_eq!(frame, support::draw(&mut app, w, h)?);
+        }
+        support::click(&mut app, Target::MessageRecovery(id, Action::RetrySaving));
+        let second = app.modal_top().unwrap().id;
+        assert_ne!(id, second);
+        assert_eq!(app.dialogs().len(), 1);
+        assert!(!app.config.show_clock && !app.quit && !app.exit_pending);
+        assert!(lock.exists());
+        fs::remove_file(lock)?;
+        support::draw(&mut app, 80, 25)?;
+        support::key(&mut app, KeyCode::Tab);
+        support::key(&mut app, KeyCode::Enter);
+        assert!(app.last_dialog().is_none());
+        assert!(!app.config.show_clock && !app.quit && !app.exit_pending);
+        assert!(!Store::new(Some(path.clone())).load()?.show_clock);
+        // An external writer remains protected even when Retry saving is used.
+        fs::write(&path, b"config_version=2\n[interface]\nshow_clock=true\n")?;
+        let before = fs::read(&path)?;
+        app.save_config();
+        support::draw(&mut app, 80, 25)?;
+        let id = app.modal_top().unwrap().id;
+        support::click(&mut app, Target::MessageRecovery(id, Action::RetrySaving));
+        assert_eq!(fs::read(&path)?, before);
+        assert_eq!(app.dialogs().len(), 1);
+        assert!(!app.config.show_clock);
+        support::key(&mut app, KeyCode::Enter); // safe default Close
+        assert!(app.last_dialog().is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn deletion_details_copy_and_native_parent_navigation_preserve_opposite_pane() -> io::Result<()> {
+    use dn::{
+        dialog::recovery::Action,
+        mouse::Target,
+        operations::{Job, Kind, Plan},
+    };
+    for language in [Language::English, Language::Russian] {
+        let f = support::Fixture::new("delete-actions")?.canonicalized()?;
+        let mut app = f.app()?;
+        app.config.language = language;
+        app.config.palette = app
+            .config
+            .palette
+            .with_slot(dn::palette::theme::Slot::DialogText, 0x1e);
+        let folder = f.0.join("Ёжик 文");
+        fs::create_dir(&folder)?;
+        let missing = folder.join("missing.txt");
+        let opposite = app.panels[1].path.clone();
+        app.job = Some(Job::start(Plan {
+            kind: Kind::Delete,
+            sources: vec![missing.clone()],
+            destination: f.0.clone(),
+        })?);
+        support::wait_until(&mut app, Duration::from_secs(5), |a| {
+            a.last_dialog().is_some()
+        });
+        support::wait(&mut app);
+        let id = app.modal_top().unwrap().id;
+        let message = app.last_dialog().unwrap().message.clone();
+        assert!(message.contains(language.text("Deleted items")));
+        assert!(message.contains(&missing.to_string_lossy().to_string()));
+        for (w, h) in [(80, 25), (132, 40), (80, 25)] {
+            let frame = support::draw(&mut app, w, h)?;
+            assert_eq!(frame, support::draw(&mut app, w, h)?);
+        }
+        support::click(&mut app, Target::MessageRecovery(id, Action::CopyDetails));
+        assert_eq!(app.editor_clipboard, message);
+        assert_eq!(app.modal_top().unwrap().id, id);
+        support::draw(&mut app, 80, 25)?;
+        support::click(&mut app, Target::MessageRecovery(id, Action::OpenFolder));
+        support::wait(&mut app);
+        assert_eq!(app.panels[0].path, folder);
+        assert_eq!(app.panels[1].path, opposite);
+        assert!(app.last_dialog().is_none());
+    }
+    Ok(())
+}

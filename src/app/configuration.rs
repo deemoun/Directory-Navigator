@@ -136,7 +136,12 @@ impl App {
                 }
             }
             Err(error) => {
-                self.error(self.settings_error("Cannot save settings.", &error, false, true))
+                let message = self.settings_error("Cannot save settings.", &error, false, true);
+                crate::dialog::recovery::error(
+                    self,
+                    message,
+                    crate::dialog::recovery::Context::SettingsSave,
+                );
             }
         }
     }
@@ -151,7 +156,12 @@ impl App {
             Ok(_) => true,
             Err(error) => {
                 self.abort_quit();
-                self.error(self.settings_error("Cannot save settings.", &error, true, true));
+                let message = self.settings_error("Cannot save settings.", &error, true, true);
+                crate::dialog::recovery::error(
+                    self,
+                    message,
+                    crate::dialog::recovery::Context::SettingsSave,
+                );
                 false
             }
         }

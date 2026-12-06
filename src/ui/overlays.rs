@@ -255,7 +255,7 @@ pub(crate) fn message_spec<'a>(
     let mut s = DialogSpec::new(
         rect,
         scope(app, crate::focus::Focus::Message)?,
-        0,
+        app.modals.message_button(app.desktop.target()),
         app.config.language.text(dialog.title),
         Target::CloseDialog,
         Target::CloseDialog,
@@ -336,6 +336,9 @@ pub(crate) fn message_spec<'a>(
                 1,
             ),
         );
+    }
+    if crate::dialog::recovery::controls(app, rect, &mut s) {
+        return Some(s);
     }
     s.control(Control::new(
         0,

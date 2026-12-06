@@ -442,12 +442,24 @@ impl App {
                             true,
                         )
                         .path("At", &message.progress.path)
+                        .text("Deleted items", &message.progress.files.to_string())
                     } else {
                         crate::error_report::Report::new("File operation did not finish.",message.message.clone(),"Review completed items before retrying. Refresh the panels and check the source and destination.")
                         .path("At",&message.progress.path)
                         .outcome(if message.kind==std::io::ErrorKind::Interrupted {crate::error_report::Outcome::Cancelled}else{crate::error_report::Outcome::Partial})
                     };
-                    self.error(report.render(self.config.language));
+                    let text = report.render(self.config.language);
+                    if deleted {
+                        crate::dialog::recovery::error(
+                            self,
+                            text,
+                            crate::dialog::recovery::Context::Deletion {
+                                path: message.progress.path.clone(),
+                            },
+                        );
+                    } else {
+                        self.error(text);
+                    }
                 }
             }
             self.refresh();

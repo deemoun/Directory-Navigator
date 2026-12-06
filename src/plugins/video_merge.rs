@@ -11,6 +11,20 @@ use crate::{
 };
 use crossterm::event::{KeyCode as K, KeyModifiers as M, MouseButton, MouseEventKind};
 const TITLE: &str = "Video Merge";
+const COMPRESS_MP4: &str = "compress_mp4";
+const COMPRESS_MP4_H265: &str = "compress_mp4_h265";
+fn compression_codec(choice: &str) -> Option<Codec> {
+    match choice {
+        COMPRESS_MP4 => Some(Codec::CompressMp4),
+        COMPRESS_MP4_H265 => Some(Codec::CompressMp4H265),
+        _ => None,
+    }
+}
+fn actual_encoder(choice: &str) -> &str {
+    compression_codec(choice)
+        .and_then(Codec::compression_encoder)
+        .unwrap_or(choice)
+}
 const LIST: usize = 20;
 const PICKER: u64 = 2;
 const PAGE: u64 = 1;
@@ -51,6 +65,19 @@ struct Form {
     preset: usize,
     audio: bool,
     encoders: Vec<String>,
+}
+impl Form {
+    fn select_processing(&mut self, index: usize) {
+        if compression_codec(&self.encoders[index]).is_some()
+            && self.encoders[self.processing] != self.encoders[index]
+        {
+            self.fields[3].clear();
+            self.cursors[3] = 0;
+        }
+        self.processing = index;
+        self.selecting = false;
+        self.focus = 40;
+    }
 }
 impl VideoMerge {
     fn status(&self, ctx: &Context) -> String {
@@ -140,6 +167,8 @@ impl VideoMerge {
                 .filter(|e| !e.name.starts_with("lib"))
                 .map(|e| e.name.clone()),
         );
+        encoders.push(COMPRESS_MP4.into());
+        encoders.push(COMPRESS_MP4_H265.into());
         self.form = Some(Form {
             focus: 40,
             cursors: fields.iter().map(String::len).collect(),
@@ -151,6 +180,11 @@ impl VideoMerge {
                     Codec::Auto => 0,
                     Codec::H264 => 1,
                     Codec::H265 => 2,
+                    Codec::CompressMp4 => encoders.iter().position(|e| e == COMPRESS_MP4).unwrap(),
+                    Codec::CompressMp4H265 => encoders
+                        .iter()
+                        .position(|e| e == COMPRESS_MP4_H265)
+                        .unwrap(),
                 }
             },
             selecting: false,
@@ -203,9 +237,7 @@ impl VideoMerge {
                 }
                 41 => f.preset = (f.preset + 1) % 3,
                 46 => {
-                    f.processing = f.choice_cursor;
-                    f.selecting = false;
-                    f.focus = 40;
+                    f.select_processing(f.choice_cursor);
                 }
                 47 => {
                     f.selecting = false;
@@ -226,9 +258,7 @@ impl VideoMerge {
                     f.match_fps = !f.match_fps;
                 }
                 id if id >= 500 && id < 500 + f.encoders.len() => {
-                    f.processing = id - 500;
-                    f.selecting = false;
-                    f.focus = 40;
+                    f.select_processing(id - 500);
                 }
                 43 => f.audio = !f.audio,
                 42 => {
@@ -257,15 +287,20 @@ impl VideoMerge {
                             }
                         };
                         let s = Settings {
-                            codec: match f.processing {
-                                0 => Codec::Auto,
-                                1 => Codec::H264,
-                                2 => Codec::H265,
-                                _ => {
-                                    if f.encoders[f.processing].starts_with("hevc") {
-                                        Codec::H265
-                                    } else {
-                                        Codec::H264
+                            codec: if let Some(codec) = compression_codec(&f.encoders[f.processing])
+                            {
+                                codec
+                            } else {
+                                match f.processing {
+                                    0 => Codec::Auto,
+                                    1 => Codec::H264,
+                                    2 => Codec::H265,
+                                    _ => {
+                                        if f.encoders[f.processing].starts_with("hevc") {
+                                            Codec::H265
+                                        } else {
+                                            Codec::H264
+                                        }
                                     }
                                 }
                             },
@@ -296,7 +331,9 @@ impl VideoMerge {
                                 .transpose()
                                 .map_err(|_| std::io::Error::other("Invalid quality"))?,
                             preset: ["fast", "medium", "slow"][f.preset].into(),
-                            hardware: if f.processing < 3 {
+                            hardware: if f.processing < 3
+                                || compression_codec(&f.encoders[f.processing]).is_some()
+                            {
                                 String::new()
                             } else {
                                 f.encoders[f.processing].clone()
@@ -321,12 +358,10 @@ impl VideoMerge {
                             return Err(std::io::Error::other(ctx.video.discovery_error.clone()));
                         }
                         if f.processing > 0 {
-                            if let Some(e) = ctx
-                                .video
-                                .capabilities
-                                .iter()
-                                .find(|e| e.name == f.encoders[f.processing] && !e.available())
-                            {
+                            if let Some(e) = ctx.video.capabilities.iter().find(|e| {
+                                e.name == actual_encoder(&f.encoders[f.processing])
+                                    && !e.available()
+                            }) {
                                 return Err(std::io::Error::other(format!(
                                     "{}: {}",
                                     ctx.language.text("Selected encoder is unavailable"),
@@ -751,7 +786,7 @@ impl VideoMerge {
                         .video
                         .capabilities
                         .iter()
-                        .any(|c| c.name == *e && !c.available())
+                        .any(|c| c.name == actual_encoder(e) && !c.available())
                     {
                         format!("{name} — {}", ctx.language.text("Unavailable"))
                     } else {
@@ -782,21 +817,26 @@ impl VideoMerge {
                 })
                 .collect();
             s.control(c);
-            let explanation = ctx
-                .video
-                .capabilities
-                .iter()
-                .find(|e| e.name == f.encoders[f.choice_cursor])
-                .map_or_else(
-                    || ctx.video.discovery_error.clone(),
-                    |e| {
-                        if e.available() {
-                            ctx.language.text("Available").into()
-                        } else {
-                            ctx.language.text(&e.reason).to_owned()
-                        }
-                    },
-                );
+            let explanation = if f.encoders[f.choice_cursor] == COMPRESS_MP4_H265 {
+                ctx.language.text("Compress to MP4 using software H.265 (HEVC). Default CRF 28; adjust quality in Advanced. Usually smaller at comparable quality, but slower than H.264 and requires HEVC playback support. Keeps source resolution and FPS unless changed. Size reduction is not guaranteed.").to_owned()
+            } else if f.encoders[f.choice_cursor] == COMPRESS_MP4 {
+                ctx.language.text("Compress one video or the merge list to MP4 using software H.264. Default CRF 23; adjust quality in Advanced. Keeps source resolution and FPS unless changed. Re-encoding takes time; size varies and already compressed input may grow.").to_owned()
+            } else {
+                ctx.video
+                    .capabilities
+                    .iter()
+                    .find(|e| e.name == actual_encoder(&f.encoders[f.choice_cursor]))
+                    .map_or_else(
+                        || ctx.video.discovery_error.clone(),
+                        |e| {
+                            if e.available() {
+                                ctx.language.text("Available").into()
+                            } else {
+                                ctx.language.text(&e.reason).to_owned()
+                            }
+                        },
+                    )
+            };
             s.caption(
                 Paragraph::new(safe_block(&explanation)).wrap(Wrap { trim: false }),
                 Rect::new(r.x + 3, r.y + 10, 69, 6),
@@ -819,8 +859,9 @@ impl VideoMerge {
             );
             return s;
         }
-        let software = f.processing == 1 || f.processing == 2;
-        let hardware = f.processing >= 3;
+        let compression = compression_codec(&f.encoders[f.processing]).is_some();
+        let software = f.processing == 1 || f.processing == 2 || compression;
+        let hardware = f.processing >= 3 && !compression;
         let fields = if f.advanced {
             vec![
                 (
@@ -873,7 +914,15 @@ impl VideoMerge {
         }
         if f.advanced {
             s.caption(
-                Paragraph::new(ctx.language.text("Default CRF: H.264 18 / H.265 20")),
+                Paragraph::new(ctx.language.text(
+                    if f.encoders[f.processing] == COMPRESS_MP4_H265 {
+                        "Default CRF: MP4 H.265 compression 28"
+                    } else if compression {
+                        "Default CRF: MP4 compression 23"
+                    } else {
+                        "Default CRF: H.264 18 / H.265 20"
+                    },
+                )),
                 Rect::new(r.x + 2, r.y + 1, 70, 1),
             );
             if !hardware {
@@ -997,7 +1046,11 @@ impl VideoMerge {
 }
 fn processing_name(encoder: &str, ctx: &Context) -> String {
     ctx.language
-        .text(if encoder.is_empty() {
+        .text(if encoder == COMPRESS_MP4_H265 {
+            "Compress MP4 — software H.265"
+        } else if encoder == COMPRESS_MP4 {
+            "Compress MP4 — software H.264"
+        } else if encoder.is_empty() {
             "Automatic — recommended"
         } else {
             crate::video::encoder_name(encoder)
@@ -1283,6 +1336,8 @@ impl ToolPlugin for VideoMerge {
                     .filter(|e| !e.name.starts_with("lib"))
                     .map(|e| e.name.clone()),
             );
+            names.push(COMPRESS_MP4.into());
+            names.push(COMPRESS_MP4_H265.into());
             // A failed refresh must not silently turn an explicit encoder into Auto.
             if !selected.is_empty() && !names.contains(&selected) {
                 names.push(selected.clone());
@@ -1415,4 +1470,71 @@ impl ToolPlugin for VideoMerge {
         View::Layers(layers)
     }
 }
-pub(crate) const HELP:&str="Video Merge uses separately installed FFmpeg and FFprobe. Enable this plugin in Options > Configuration > Plugins. Select regular files/folders and choose File > Merge videos, or add sources here. Folder scanning is nonrecursive unless Include subfolders is checked. Links are never followed.\nAnalyze scans, hashes, excludes exact duplicates and probes clips. Review the displayed order and conversion summary before Start. Move up/down changes the order. Auto joins compatible MP4 streams without re-encoding; otherwise the first clip proposes the dimensions and exact FPS. Explicit codecs or changed dimensions/FPS request conversion. HDR/10-bit converts automatically to SDR (BT.709) when conversion is needed; compatible stream copy retains HDR. Software H.264 uses CRF 18; H.265 uses CRF 20. Hardware encoders use the displayed bitrate and may be unavailable on the current device. Failed clips stop the job.\nOutput is MP4. FFmpeg writes private staging files; existing outputs require confirmation and remain until publication. Stop removes owned temporary work; completed output remains. Timeline CSV is optional and includes only clip names, order and times, never GPS or full paths. Jobs have no persistent resume cache.\nSettings uses a Processing selector and Match source controls. Advanced contains CRF, software speed, hardware bitrate in Mbps and tool paths. Encoder discovery starts when Settings opens; Automatic prefers verified hardware when conversion is needed. Test speed compares a private sample without publishing it. Elapsed time includes the whole job; remaining time estimates conversion only, with joining and validation shown separately. Completion retains total elapsed time. Settings OK applies executable overrides through normal configuration saving; Cancel discards. Blank paths discover tools on PATH. No shell or automatic installation is used. Scans are limited to 10,000 clips, 100,000 entries and 512 levels; process captures to 8 MiB and processes to 24 hours. Missing tools are reported. Automatic can select software before Start if hardware is unavailable; explicit encoders never silently switch. Disable audio to produce silent output.";
+pub(crate) const HELP:&str="Video Merge uses separately installed FFmpeg and FFprobe. Enable this plugin in Options > Configuration > Plugins. Select regular files/folders and choose File > Merge videos, or add sources here. Folder scanning is nonrecursive unless Include subfolders is checked. Links are never followed.\nAnalyze scans, hashes, excludes exact duplicates and probes clips. Review the displayed order and conversion summary before Start. Move up/down changes the order. Auto joins compatible MP4 streams without re-encoding; otherwise the first clip proposes the dimensions and exact FPS. Explicit codecs or changed dimensions/FPS request conversion. HDR/10-bit converts automatically to SDR (BT.709) when conversion is needed; compatible stream copy retains HDR. Software H.264 uses CRF 18; H.265 uses CRF 20. Hardware encoders use the displayed bitrate and may be unavailable on the current device. Failed clips stop the job.\nOutput is MP4. Processing offers Compress MP4 — software H.264 (CRF 23) and Compress MP4 — software H.265 (CRF 28). Both explicitly re-encode one clip or the whole merge list. H.264 is the compatibility choice; H.265 usually makes smaller files at comparable quality, but software encoding is slower and playback requires HEVC support. Match source resolution/FPS remain unchanged unless edited; Advanced adjusts quality (lower CRF means larger files). Re-encoding is lossy and size is not guaranteed smaller for already compressed inputs. FFmpeg writes private staging files; existing outputs require confirmation and remain until publication. Stop removes owned temporary work; completed output remains. Timeline CSV is optional and includes only clip names, order and times, never GPS or full paths. Jobs have no persistent resume cache.\nSettings uses a Processing selector and Match source controls. Advanced contains CRF, software speed, hardware bitrate in Mbps and tool paths. Encoder discovery starts when Settings opens; Automatic prefers verified hardware when conversion is needed. Test speed compares a private sample without publishing it. Elapsed time includes the whole job; remaining time estimates conversion only, with joining and validation shown separately. Completion retains total elapsed time. Settings OK applies executable overrides through normal configuration saving; Cancel discards. Blank paths discover tools on PATH. No shell or automatic installation is used. Scans are limited to 10,000 clips, 100,000 entries and 512 levels; process captures to 8 MiB and processes to 24 hours. Missing tools are reported. Automatic can select software before Start if hardware is unavailable; explicit encoders never silently switch. Disable audio to produce silent output.";
+
+#[cfg(test)]
+mod compression_tests {
+    use super::*;
+    #[test]
+    fn compression_commit_survives_discovery_and_rejects_unavailable_software(
+    ) -> std::io::Result<()> {
+        for (codec, encoder, crf, choice, unavailable) in [
+            (Codec::CompressMp4, "libx264", 23, 503, 0),
+            (Codec::CompressMp4H265, "libx265", 28, 504, 1),
+        ] {
+            let work = crate::network::workspace::Workspace::create(std::env::temp_dir())?;
+            let mut app = crate::app::App::new(work.root.clone())?;
+            app.config.save_on_exit = false;
+            app.config.video.ffmpeg = work
+                .root
+                .join("missing-private-tool")
+                .to_string_lossy()
+                .into();
+            app.config.set_plugin_enabled(VIDEO_MERGE, true);
+            crate::plugins::host::open(&mut app, VIDEO_MERGE);
+            let binding = app.desktop.plugins.binding(VIDEO_MERGE).unwrap();
+            let dispatch = |app: &mut crate::app::App, id| {
+                crate::plugins::host::dispatch(app, binding, Event::Action(ActionId(id)))
+            };
+            app.video.view.capabilities = vec![
+                crate::video::Encoder {
+                    name: "libx264".into(),
+                    reason: String::new(),
+                },
+                crate::video::Encoder {
+                    name: "libx265".into(),
+                    reason: String::new(),
+                },
+            ];
+            dispatch(&mut app, 9);
+            dispatch(&mut app, 40);
+            dispatch(&mut app, choice); // Both compression choices precede any retained unavailable encoders.
+            app.video.view.capabilities.push(crate::video::Encoder {
+                name: "h264_videotoolbox".into(),
+                reason: String::new(),
+            });
+            crate::layout::prepare(&mut app, Rect::new(0, 0, 80, 25));
+            dispatch(&mut app, 44);
+            let plugin = app.desktop.plugins.entries[&VIDEO_MERGE]
+                .tool
+                .as_any()
+                .downcast_ref::<VideoMerge>()
+                .unwrap();
+            assert!(plugin.form.is_none());
+            assert_eq!(plugin.settings.codec, codec);
+            assert_eq!(plugin.settings.crf(encoder), crf);
+            assert!(plugin.settings.hardware.is_empty());
+            dispatch(&mut app, 9);
+            app.video.view.capabilities[unavailable].reason = "private unavailable encoder".into();
+            dispatch(&mut app, 44);
+            let plugin = app.desktop.plugins.entries[&VIDEO_MERGE]
+                .tool
+                .as_any()
+                .downcast_ref::<VideoMerge>()
+                .unwrap();
+            assert!(plugin.form.is_some());
+            assert!(plugin.notice.contains("private unavailable encoder"));
+        }
+        Ok(())
+    }
+}

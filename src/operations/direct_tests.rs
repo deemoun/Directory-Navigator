@@ -357,3 +357,195 @@ fn completed_direct_items_survive_later_cancellation_without_move_source_removal
     assert_eq!(fs::read(second)?, b"two");
     Ok(())
 }
+
+#[test]
+fn interrupted_reads_and_writes_remove_only_owned_unpublished_outputs() -> io::Result<()> {
+    struct FailAfter<'a> {
+        file: &'a mut fs::File,
+        remaining: usize,
+        kind: io::ErrorKind,
+    }
+    impl Write for FailAfter<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Err(io::Error::new(self.kind, "injected device failure"));
+            }
+            let n = self.file.write(&bytes[..bytes.len().min(self.remaining)])?;
+            self.remaining -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+    struct ReadFailure {
+        bytes: &'static [u8],
+        kind: io::ErrorKind,
+    }
+    impl Read for ReadFailure {
+        fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+            if self.bytes.is_empty() {
+                return Err(io::Error::new(self.kind, "injected source disconnect"));
+            }
+            self.bytes.read(output)
+        }
+    }
+    for direct in [false, true] {
+        for kind in [
+            io::ErrorKind::StorageFull,
+            io::ErrorKind::NotConnected,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            let t = Fixture::new()?;
+            let source = t.0.join("in/source");
+            let target = t.0.join("out/output");
+            let sentinel = t.0.join("out/unrelated");
+            fs::write(&source, b"source retained")?;
+            fs::write(&sentinel, b"existing destination")?;
+            for reading in [false, true] {
+                let mut progress = 0;
+                let result = {
+                    let mut output = compatible::Destination::create(&target, direct)?;
+                    if reading {
+                        copy_bytes(
+                            &mut ReadFailure {
+                                bytes: b"abc",
+                                kind,
+                            },
+                            output.file(),
+                            20,
+                            &mut [0; 8],
+                            &AtomicBool::new(false),
+                            |n| {
+                                progress += n;
+                                Ok(())
+                            },
+                        )
+                    } else {
+                        copy_bytes(
+                            &mut b"0123456789".as_slice(),
+                            &mut FailAfter {
+                                file: output.file(),
+                                remaining: 3,
+                                kind,
+                            },
+                            10,
+                            &mut [0; 8],
+                            &AtomicBool::new(false),
+                            |n| {
+                                progress += n;
+                                Ok(())
+                            },
+                        )
+                    }
+                };
+                assert_eq!(result.unwrap_err().kind(), kind);
+                if reading {
+                    assert_eq!(progress, 3);
+                }
+                assert!(!target.exists());
+                assert_eq!(fs::read(&source)?, b"source retained");
+                assert_eq!(fs::read(&sentinel)?, b"existing destination");
+                assert_eq!(fs::read_dir(t.0.join("out"))?.count(), 1);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cancellation_at_verification_keeps_move_sources_and_approved_destinations() -> io::Result<()> {
+    for direct in [false, true] {
+        for replacing in [false, true] {
+            let t = Fixture::new()?;
+            let plan = t.plan(Kind::Move);
+            let target = t.0.join("out/Ёжик.txt");
+            let bytes = vec![42; 300_000];
+            fs::write(&plan.sources[0], &bytes)?;
+            if replacing {
+                fs::write(&target, b"approved old destination")?;
+            }
+            let cancel = AtomicBool::new(false);
+            let mut injected = false;
+            let options = CopyOptions {
+                verify_writes: true,
+                ..Default::default()
+            };
+            let mut cache = Cache::default();
+            cache.force(
+                &t.0.join("out"),
+                if direct {
+                    Capability::Compatibility
+                } else {
+                    Capability::Unknown
+                },
+            )?;
+            let result = run_with_capabilities(
+                &plan,
+                options,
+                &cancel,
+                |p| {
+                    if p.phase == Phase::Verifying {
+                        injected = true;
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                },
+                MoveStrategy::Copy,
+                |_| Ok(u128::MAX),
+                None,
+                &mut |_| Ok(conflict::Decision::Replace),
+                &mut cache,
+            );
+            assert!(injected);
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+            assert_eq!(fs::read(&plan.sources[0])?, bytes);
+            if replacing {
+                assert_eq!(fs::read(&target)?, b"approved old destination");
+            } else {
+                assert!(!target.exists());
+            }
+            assert_eq!(
+                fs::read_dir(t.0.join("out"))?.count(),
+                usize::from(replacing)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn published_sync_failure_records_destination_and_retains_source() -> io::Result<()> {
+    let t = Fixture::new()?;
+    let source = t.0.join("in/source");
+    let target = t.0.join("out/output");
+    fs::write(&source, b"retained source")?;
+    let mut stage = crate::publication::StagedFile::create(&target)?;
+    stage.file.write_all(b"published bytes")?;
+    fs::rename(stage.path(), &target)?;
+    let mut progress = Progress::default();
+    let mut recorded = None;
+    let result = finish_publication(
+        compatible::parent_synced(Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "injected directory sync disconnect",
+        )))
+        .map(|_| false),
+        &target,
+        &mut progress,
+        &mut |p| recorded = Some(p.clone()),
+    );
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+    assert!(error.to_string().contains("Destination published"));
+    let progress = recorded.unwrap();
+    assert_eq!(progress.files, 1);
+    assert_eq!(progress.details[0].path, target);
+    assert!(progress.details[0]
+        .message
+        .contains("This source was retained"));
+    drop(stage);
+    assert_eq!(fs::read(target)?, b"published bytes");
+    assert_eq!(fs::read(source)?, b"retained source");
+    assert_eq!(fs::read_dir(t.0.join("out"))?.count(), 1);
+    Ok(())
+}

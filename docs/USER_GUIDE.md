@@ -2548,6 +2548,10 @@ Opening About starts one bounded background HTTPS check per session against the 
 ### When settings cannot be saved
 
 The error dialog shows the configuration path, original cause and recovery steps.
+**Retry saving** explicitly tries the normal guarded save again after you fix the
+cause. It retains current preferences, does not reload or overwrite externally
+changed settings, and does not resume a cancelled exit. A repeated failure replaces
+this error rather than stacking another copy. Close remains the safe default.
 Close it with Close or Esc to keep working; accepted preferences stay in memory.
 For an external-change conflict, Load desktop replaces current preferences with
 the saved ones: note changes you want to reapply before loading. Reloading does
@@ -2570,3 +2574,41 @@ immutable flags and read-only mounts can also prevent deletion. On Windows, chec
 delete permissions, read-only attributes and handles held by other applications.
 Directory links and Windows directory reparse points are removed as entries, never
 recursively followed. Review and refresh before repeating a partially completed job.
+
+Deletion errors show the recorded number of deleted items. **Copy details** copies
+that report through the OS/internal clipboard bridge without closing it. **Open
+containing folder** closes the error and opens the failed item's parent in the
+currently active file pane, preserving the opposite pane and highlighting the item
+if it still exists. These actions never repeat deletion. Deletion keeps its
+existing confirmation/error flow; it is not added to the Copy/Move queue.
+
+### Transfer interruption outcomes
+
+Transfers check cancellation immediately before file publication. Read/write or
+verification failures remove owned unpublished output and retain Move sources;
+completed files from earlier items remain. If publication succeeds but syncing the
+destination directory fails, recorded details identify the published destination,
+unconfirmed durability and retained source. Review both locations before retrying;
+a failed transfer is never automatically replayed.
+
+### Compress a video or merge list to MP4
+
+Video Merge accepts a single regular video as well as a list. Add the sources,
+choose **Settings → Processing → Compress MP4 — software H.264**, choose a distinct
+`.mp4` output filename, then **Analyze → Start**. This explicit preset always
+re-encodes; it never uses stream copy or switches to hardware encoding. Default
+quality is CRF 23, with source resolution and exact FPS retained unless changed.
+Advanced allows a custom CRF (lower generally means better quality/larger files)
+and the existing software speed preset. Compression requires FFmpeg with libx264.
+Re-encoding is lossy and takes time; MP4 is a container, not a size guarantee.
+Already compressed sources may produce larger output. Existing cancellation,
+source checks, HDR-to-SDR conversion notices, private staging and confirmed
+replacement remain in force. Normal Automatic processing remains unchanged.
+
+**Compress MP4 — software H.265** is the alternative for more efficient compression,
+using libx265 and default CRF 28. It keeps the same source matching and publication
+safeguards, with custom quality available in Advanced. H.264 is the compatibility
+choice; H.265 software encoding is slower and its MP4 files require HEVC playback
+support. CRF values are codec-specific; 28 in H.265 is not the same setting as 28
+in H.264. Neither option guarantees a smaller file for every source, and explicit
+H.265 never silently falls back to H.264 when libx265 is unavailable.

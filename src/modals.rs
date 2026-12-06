@@ -23,6 +23,8 @@ pub struct ModalInfo {
 struct MessageState {
     dialog: crate::dialog::Dialog,
     offset: usize,
+    recovery: Option<crate::dialog::recovery::Context>,
+    button: usize,
     help: Option<crate::turbo::help::Browser>,
 }
 struct Entry {
@@ -193,6 +195,8 @@ impl ModalStack {
             MessageState {
                 dialog,
                 offset: 0,
+                recovery: None,
+                button: 0,
                 help,
             },
             Focus::Message,
@@ -218,6 +222,30 @@ impl ModalStack {
                     || e.info.owner == ModalOwner::Document(active)
             })
             .find_map(|e| e.state.downcast_mut())
+    }
+    pub(crate) fn message_recovery(
+        &self,
+        active: WindowId,
+    ) -> Option<&crate::dialog::recovery::Context> {
+        self.message_state(active)?.recovery.as_ref()
+    }
+    pub(crate) fn set_message_recovery(
+        &mut self,
+        active: WindowId,
+        context: crate::dialog::recovery::Context,
+    ) {
+        if let Some(message) = self.message_state_mut(active) {
+            message.recovery = Some(context);
+            message.button = 0;
+        }
+    }
+    pub(crate) fn message_button(&self, active: WindowId) -> usize {
+        self.message_state(active).map_or(0, |m| m.button)
+    }
+    pub(crate) fn set_message_button(&mut self, active: WindowId, button: usize) {
+        if let Some(message) = self.message_state_mut(active) {
+            message.button = button;
+        }
     }
     pub fn native_help(&self, active: WindowId) -> Option<&crate::turbo::help::Browser> {
         self.message_state(active).and_then(|m| m.help.as_ref())

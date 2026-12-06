@@ -305,3 +305,57 @@ fn translated_source_and_footer_buttons_keep_complete_captions() -> io::Result<(
     }
     Ok(())
 }
+
+#[test]
+fn mp4_compression_selection_cancel_quality_and_redraws_are_localized() -> io::Result<()> {
+    for (label, quality, h265) in [
+        (
+            "Compress MP4 — software H.264",
+            "Default CRF: MP4 compression 23",
+            false,
+        ),
+        (
+            "Compress MP4 — software H.265",
+            "Default CRF: MP4 H.265 compression 28",
+            true,
+        ),
+    ] {
+        for language in [Language::English, Language::Russian] {
+            let t = Fixture::new("mp4-compression-ui")?;
+            let mut app = t.app()?;
+            app.config.language = language;
+            app.config.palette = app
+                .config
+                .palette
+                .with_slot(dn::palette::theme::Slot::DialogText, 0x1e);
+            app.config.video.ffmpeg = t.0.join("missing-tool").to_string_lossy().into();
+            app.config.set_plugin_enabled(VIDEO_MERGE, true);
+            menu::execute(&mut app, Action::Plugin(VIDEO_MERGE));
+            draw(&mut app, 80, 25)?;
+            click(&mut app, Target::Plugin(VIDEO_MERGE, ActionId(9)));
+            draw(&mut app, 80, 25)?;
+            click(&mut app, Target::Plugin(VIDEO_MERGE, ActionId(40)));
+            key(&mut app, K::End);
+            if !h265 {
+                key(&mut app, K::Up);
+            }
+            assert!(support::text(&mut app, 80, 25)?.contains(language.text(label)));
+            key(&mut app, K::Enter);
+            assert!(support::text(&mut app, 80, 25)?.contains(language.text(label)));
+            click(&mut app, Target::Plugin(VIDEO_MERGE, ActionId(49)));
+            assert!(support::text(&mut app, 80, 25)?.contains(language.text(quality)));
+            for (w, h) in [(80, 25), (110, 35), (60, 18), (80, 25)] {
+                let frame = draw(&mut app, w, h)?;
+                assert_eq!(frame, draw(&mut app, w, h)?);
+            }
+            key(&mut app, K::Esc); // outer Cancel keeps existing settings and tool preferences
+            draw(&mut app, 80, 25)?;
+            click(&mut app, Target::Plugin(VIDEO_MERGE, ActionId(9)));
+            assert!(
+                support::text(&mut app, 80, 25)?.contains(language.text("Automatic — recommended"))
+            );
+            key(&mut app, K::Esc);
+        }
+    }
+    Ok(())
+}
