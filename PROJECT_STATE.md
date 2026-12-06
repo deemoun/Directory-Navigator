@@ -1,6 +1,97 @@
 # Directory Navigator
 
-## Current status — published stable 1.1.20
+## Current status — published stable 1.1.21
+
+Directory Navigator **1.1.21 is published** on
+[crates.io](https://crates.io/crates/directory-navigator/1.1.21). The release uses
+[source commit `49b8edf`](https://github.com/deemoun/Directory-Navigator/commit/49b8edf14157d5c9061b2ca444e7954538bc9df3)
+plus the reviewed manifest/lockfile version bump to 1.1.21. Locked publication
+used Rust 1.100 (`cargo +1.100.0 publish --locked --allow-dirty`); the only pending
+checkout changes at publication were those two version edits. Cargo confirmed
+registry availability, and an independent public crates.io API lookup confirmed
+1.1.21 is not yanked and matches the local package SHA-256:
+`7892c28010b4a0ddaa9484ea47d726f00832e7305e723a4d483643a48433fc72`.
+
+See the [English README](README.md), [Russian README](README.ru.md) and
+[user guide](docs/USER_GUIDE.md) for supported workflows and platform setup.
+Version 1.1.9 was the first stable release. Configuration format and dependencies
+are unchanged in this release. Acoustic transfers and Note Trainer remain
+optional-build experiments, disabled by default; normal builds include music audio.
+
+### Included in 1.1.21
+
+- Video Merge offers **Compress MP4 — software H.264** (default CRF 23) and
+  **Compress MP4 — software H.265** (default CRF 28), for one clip or a merge list.
+  Both explicitly re-encode, preserving source resolution and exact FPS unless
+  customized. Advanced settings can override quality. H.265 requires libx265 and
+  HEVC playback support and is slower in software; H.264 requires libx264.
+  CRF values are codec-specific, encoding is lossy, and already compressed media
+  is not guaranteed to shrink. Automatic processing and existing HDR conversion,
+  source checks, cancellation, staging and replacement safeguards remain intact.
+- Permanent-deletion errors show recorded completed removals and offer **Open
+  containing folder** and **Copy details**, using typed native paths and the
+  OS/internal clipboard bridge. Neither action repeats deletion; the opposite
+  pane stays unchanged. Modal identities reject stale actions.
+- Settings-save errors offer **Retry saving**, with Close still the default.
+  Explicit retries preserve locking and external-change guards, replace a failed
+  owned dialog rather than stacking it, and never resume a cancelled quit.
+- Transfer cancellation is checked immediately before publication, including
+  compatibility fallback commit. Post-publication directory-sync failures record
+  a published destination, unconfirmed durability and retained Move source.
+  Earlier completed items remain; no restart/resume behavior is introduced.
+- Turbo Vision remains pinned to **4.2.0**. Earlier deletion, icon/packaging,
+  diagnostics and review improvements remain included.
+
+### Verified 1.1.21 release CI
+
+[Unified release run 66](https://github.com/deemoun/Directory-Navigator/actions/runs/47599954235)
+completed successfully for 1.1.21 on the source commit above, applying the release
+version before building. All five platform jobs passed: macOS ARM64/Intel,
+Linux ARM64/x86-64 and Windows x86-64, along with validation and release-asset jobs.
+Windows, Linux and macOS ARM64 use the configured core tests, strict all-target
+Clippy, no-audio checks, release build and package gate. Intel macOS retains its
+lighter build/CLI smoke/package gate; skipped full tests and Clippy are not full
+suite coverage. This was an inspected existing run; publication and this status
+update did not trigger CI. CI does not establish physical-drive or exhaustive
+interactive runtime coverage.
+
+### Local validation and publication evidence
+
+- Recovery implementation validation passed **1,547 native tests, 15 existing
+  ignores** before the final compatibility-fallback cancellation regression.
+  Its subsequent affected operations suite passed **39 tests, 1 existing ignore**,
+  plus the stale-message-action regression. These are implementation-stage counts,
+  not a new full-suite run against the final published package.
+- Compression validation passed **15 Video Merge library tests, 5 existing
+  opt-in/process-fixture ignores**, the draft/capability regression, **8 plugin UI
+  tests** and **7 localization tests**. Separately invoked real FFmpeg fixtures
+  produced H.264/H.265 outputs of 33,603/25,771 bytes from a 227,118-byte lossless
+  source, preserving 320×180, 30000/1001 FPS and source content; HEVC used `hvc1`.
+  These measurements do not predict savings for user media.
+- The rebuilt-release Video Merge terminal suite passed **12 tests, 1 existing
+  fixture ignore**, covering both selections and terminal restoration. Private
+  deletion-action and EN/RU settings-retry terminal scenarios also passed during
+  implementation. Strict native/Intel macOS all-target Clippy and
+  no-default-features checks passed during this work. The final locked release
+  executable reports **Directory Navigator 1.1.21**.
+- Publication preparation passed **57 Python helper tests**, **16 standalone
+  workflow-policy tests**, formatting, inventory/version and diff checks. The
+  **539-file** crate (14.3 MiB uncompressed, about 6.5 MiB compressed) passed
+  `cargo +1.100.0 publish --dry-run --locked --allow-dirty` and packaged-source
+  verification. Cargo warned about the already-locked, yanked transitive
+  `pin-project-lite 0.2.17`; verification succeeded without changing the lockfile.
+  Locked publication and independent registry checksum verification then passed.
+- Local runtime coverage is macOS ARM64. Full local Linux/Windows cross-checks
+  remained blocked by missing `x86_64-linux-gnu-gcc` and `ml64.exe`; successful
+  release CI is separate evidence. Physical disconnection/power-loss, Windows
+  desktop interaction and current-change Linux interactive runtime checks were
+  not performed locally.
+
+The following older publication and implementation records preserve results as
+recorded at their respective stages. Statements about source-only work, older
+executable versions or no publication apply to those stages, not current status.
+
+## Historical publication and validation — stable 1.1.20
 
 Directory Navigator **1.1.20 is published** on
 [crates.io](https://crates.io/crates/directory-navigator/1.1.20), from source commit
@@ -86,10 +177,11 @@ launcher or exhaustive interactive runtime testing.
   `pin-project-lite 0.2.17`; the lockfile was preserved and verification succeeded.
   Publication was then verified independently through the public registry API.
 
-## Source-only follow-up — everyday recovery after 1.1.20
+## Historical implementation validation — recovery included in 1.1.21
 
-The working tree adds recovery actions without changing DN/configuration versions
-or dependencies. These additions are not in the published 1.1.20 crate:
+The following implementation-stage notes predate the 1.1.21 version bump and
+publication. These recovery additions are now included in published 1.1.21;
+configuration format and dependencies were unchanged:
 
 - Permanent-deletion errors show the recorded deleted-item count and offer
   **Open containing folder** and **Copy details**. Native parent paths come from
@@ -128,7 +220,7 @@ passed. Local Linux x86-64 and Windows all-target Clippy attempts stopped before
 DN at missing `x86_64-linux-gnu-gcc` and `ml64.exe`; these are blocked checks, not
 successful current-change platform CI. No workflow or publication was performed.
 
-### Source-only Video Merge MP4 compression
+### Historical implementation validation — MP4 compression included in 1.1.21
 
 A follow-up adds **Compress MP4 — software H.265**, with CRF 28 by default and
 Advanced quality overrides. H.264 stays the compatibility choice at CRF 23.
@@ -176,7 +268,7 @@ preserved. No publication, version bump or dependency change was made.
 
 The sections below preserve earlier versions, test counts, blocked local checks
 and statements that no publication/CI had occurred **at that stage**. They do not
-supersede the published 1.1.20 status or the exact-commit CI evidence above.
+supersede the published 1.1.21 status or the release CI evidence above.
 
 ### Historical publication — stable 1.1.18
 
